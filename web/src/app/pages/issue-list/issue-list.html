@@ -53,7 +53,7 @@
   (submitted)="setQuery($event)"
 />
 
-<div class="content">
+<div class="content" [class.content--picking]="selected().size > 0">
   @if (loading()) {
     <div class="skeleton" aria-busy="true" [attr.aria-label]="t('list.loading')">
       @for (i of [1, 2, 3, 4, 5, 6]; track i) {

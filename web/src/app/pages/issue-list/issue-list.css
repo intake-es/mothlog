@@ -12,6 +12,12 @@
   overflow: auto;
 }
 
+/* La barra de selección flota sobre la lista: el hueco deja ver y elegir la
+   última fila y «Load more». */
+.content--picking {
+  padding-bottom: 5.5rem;
+}
+
 .searchbar {
   flex: 0 0 auto;
   padding: 0.6rem 1.5rem 0.6rem 1.25rem;
@@ -483,8 +489,25 @@
     flex-wrap: wrap;
     justify-content: center;
     max-width: none;
+    padding: 0.5rem;
+    row-gap: 0.35rem;
     transform: none;
     /* rise-in la centra con translate(-50%). */
     animation: none;
+  }
+
+  /* El recuento en su línea; los botones y la ✕, juntos en la siguiente. */
+  .selection__count {
+    flex: 1 0 100%;
+    margin: 0.1rem 0 0;
+    text-align: center;
+  }
+
+  .content--picking {
+    padding-bottom: 8rem;
+  }
+
+  .toast {
+    bottom: 8.5rem;
   }
 }

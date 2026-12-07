@@ -302,8 +302,11 @@ describe('IssueListPage', () => {
         issue({ id: 3, count: 7 }),
       ]);
       expect(el.querySelector('.selection')).toBeNull();
+      expect(el.querySelector('.content')?.classList).not.toContain('content--picking');
       await pick(0);
       expect(el.querySelector('.selection')?.textContent).toContain('1 seleccionado');
+      // Deja sitio abajo para que la barra no tape la última fila.
+      expect(el.querySelector('.content')?.classList).toContain('content--picking');
       expect(action('Fusionar…').disabled).toBe(true);
       await pick(1);
       await pick(2);
