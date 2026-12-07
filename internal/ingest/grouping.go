@@ -194,17 +194,24 @@ var (
 )
 
 // isWord dice si s tiene forma de nombre escrito a mano: la de reWord, y
-// con alguna vocal en cada palabra. Un hash de Rollup de 8 caracteres tiene
-// forma de reWord en un 2,5 % de los builds (Bxyzqwae); con la vocal, en un
-// 0,7 % (Bxyzqwae sigue pareciendo una palabra, Kdjwmqzb ya no). Ese resto
-// es un límite conocido: en esos builds, un .js sin source map conserva el
-// hash y su error abre otro issue.
+// con alguna vocal en cada palabra, salvo una sigla de 3 o 4 letras sin vocal
+// delante de una segunda y última palabra que sí la tenga (HtmlView, BtnGroup,
+// SvgIcons). Un hash de Rollup de 8 caracteres tiene forma de reWord en un
+// 2,5 % de los builds (Bxyzqwae); con la regla de la vocal, en un 0,8 %
+// (Bxyzqwae sigue pareciendo una palabra, Kdjwmqzb ya no). Ese
+// resto es un límite conocido: en esos builds, un .js sin source map conserva
+// el hash y su error abre otro issue.
 func isWord(s string) bool {
 	if !reWord.MatchString(s) {
 		return false
 	}
-	for _, w := range reWordPart.FindAllString(s, -1) {
-		if !strings.ContainsAny(w, "aeiouyAEIOUY") {
+	words := reWordPart.FindAllString(s, -1)
+	hasVowel := func(w string) bool { return strings.ContainsAny(w, "aeiouyAEIOUY") }
+	if len(words) == 2 && !hasVowel(words[0]) && len(words[0]) >= 3 && len(words[0]) <= 4 && hasVowel(words[1]) {
+		return true
+	}
+	for _, w := range words {
+		if !hasVowel(w) {
 			return false
 		}
 	}
@@ -214,7 +221,8 @@ func isWord(s string) bool {
 // looksLikeHash dice si un trozo del nombre parece un hash y no una palabra:
 // hexadecimal de 8 o más caracteres con algún dígito, o de 8 justos, como los
 // de esbuild y Rollup, con alguna mayúscula, dígito, - o _ y sin forma de
-// palabra. Así Settings, DataGrid o middlewareV2 se quedan en el nombre.
+// palabra (isWord). Así Settings, DataGrid, HtmlView o middlewareV2 se quedan
+// en el nombre.
 // Un nombre de 8 mayúsculas (SETTINGS) se toma por hash: los de esbuild son
 // así sin dígitos en uno de cada cinco builds.
 func looksLikeHash(s string) bool {
