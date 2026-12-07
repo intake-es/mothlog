@@ -156,7 +156,7 @@ func run(args []string) error {
 		switch args[0] {
 		case "projects":
 			return projects(cfg, args[1:], os.Stdout)
-		case "tokens", "releases", "people":
+		case "tokens", "releases", "people", "issues":
 			return runCommand(args, os.Stdout)
 		case "import":
 			return importCommand(cfg, args[1:], os.Stdout, os.Stderr)
@@ -206,6 +206,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger, ln net.Listener) e
 
 	go ingest.RunRetention(ctx, db.Pool(), cfg.RetentionDays, log)
 	go db.RunEventConversion(ctx, log, time.Minute, time.Hour)
+	go db.RunTraceFill(ctx, log, time.Minute, time.Hour)
 	alerts, err := alert.New(db, log, cfg.Alerts)
 	if err != nil {
 		return err

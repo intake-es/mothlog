@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import {
   type Actor,
@@ -38,6 +39,7 @@ const SOURCE: Partial<Record<ChangeSource, Key>> = {
   mcp: 'history.source.mcp',
   linear: 'history.source.linear',
   github: 'history.source.github',
+  cli: 'history.source.cli',
 };
 
 interface Row {
@@ -56,7 +58,7 @@ interface Row {
 /** El historial del error: comentarios y cambios de estado, con un cuadro para comentar. */
 @Component({
   selector: 'app-history',
-  imports: [Icon, Markdown],
+  imports: [RouterLink, Icon, Markdown],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './history.html',
   styleUrl: './history.css',
@@ -111,9 +113,13 @@ export class History {
           ? STATUS_ICON[entry.to]
           : entry.type === 'link'
             ? 'kanban'
-            : entry.type === 'assignment' && !entry.assignee
-              ? 'user-circle-dashed'
-              : 'user',
+            : entry.type === 'merge'
+              ? 'arrows-merge'
+              : entry.type === 'unmerge'
+                ? 'arrows-split'
+                : entry.type === 'assignment' && !entry.assignee
+                  ? 'user-circle-dashed'
+                  : 'user',
         system,
         source: source ? this.t(source) : '',
         comment,

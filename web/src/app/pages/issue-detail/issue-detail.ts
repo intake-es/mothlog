@@ -34,6 +34,7 @@ import { Breadcrumbs } from './breadcrumbs';
 import { History } from './history';
 import { IssueLinks } from './issue-links';
 import { LinearCreate } from './linear-create';
+import { RelatedIssues } from './related-issues';
 import { Stacktrace } from './stacktrace';
 import { TagsPanel } from './tags-panel';
 
@@ -74,6 +75,7 @@ const STATUS_TOAST: Record<IssueStatus, Key> = {
     AssigneePicker,
     IssueLinks,
     LinearCreate,
+    RelatedIssues,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'menuOpen.set(false)' },
@@ -281,15 +283,18 @@ export class IssueDetailPage {
     });
   }
 
-  private load(id: number, env: string): void {
+  /** quiet vuelve a pedirlo sin el esqueleto, como tras fusionar o separar. */
+  private load(id: number, env: string, quiet = false): void {
     for (const s of this.subs) {
       s.unsubscribe();
     }
-    this.loading.set(true);
+    if (!quiet) {
+      this.loading.set(true);
+      this.issueTags.set(null);
+    }
     this.failure.set(null);
     this.notFound.set(false);
     this.index.set(0);
-    this.issueTags.set(null);
     if (!Number.isInteger(id) || id <= 0) {
       this.notFound.set(true);
       this.loading.set(false);
@@ -327,6 +332,12 @@ export class IssueDetailPage {
 
   protected retry(): void {
     this.load(Number(this.id()), environment());
+  }
+
+  /** Tras fusionar otro aquí o separar una huella cambian los recuentos, los eventos y el historial. */
+  protected onMerged(): void {
+    this.load(Number(this.id()), environment(), true);
+    this.historyVersion.update((v) => v + 1);
   }
 
   /** Anterior es el evento más viejo; siguiente, el más nuevo. */

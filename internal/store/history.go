@@ -75,8 +75,9 @@ type Comment struct {
 }
 
 // HistoryEntry es un comentario (Type "comment"), un cambio de estado
-// ("status"), una asignación ("assignment") o una issue de Linear o GitHub
-// creada a mano ("link") del historial de un issue.
+// ("status"), una asignación ("assignment"), una issue de Linear o GitHub
+// creada a mano ("link"), una fusión ("merge") o una separación ("unmerge")
+// del historial de un issue.
 type HistoryEntry struct {
 	Type string    `json:"type"`
 	ID   int64     `json:"id"`
@@ -98,6 +99,11 @@ type HistoryEntry struct {
 	Previous *Actor `json:"previous,omitempty"`
 	// Link, en las issues creadas a mano.
 	Link *IssueLink `json:"link,omitempty"`
+	// Fingerprint, OtherIssueID y OtherTitle, en las fusiones y separaciones:
+	// la huella y el otro issue, el absorbido o el que sale o del que sale.
+	Fingerprint  string `json:"fingerprint,omitempty"`
+	OtherIssueID int64  `json:"other_issue_id,omitempty"`
+	OtherTitle   string `json:"other_title,omitempty"`
 }
 
 // StatusChange es quién pide un cambio de estado, desde dónde y con qué comentario.
@@ -228,6 +234,11 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 		return nil, err
 	}
 	out = append(out, assigned...)
+	merges, err := s.mergeHistory(ctx, issueID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, merges...)
 	links, err := s.IssueLinks(ctx, issueID)
 	if err != nil {
 		return nil, err
@@ -380,4 +391,25 @@ func equalPtr(a, b *string) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+// mergeHistory son las fusiones y separaciones del issue.
+func (s *Store) mergeHistory(ctx context.Context, issueID int64) ([]HistoryEntry, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, action, created_at, author, author_kind, author_via, source, fingerprint, other_issue_id, other_title
+		FROM issue_merges WHERE issue_id = $1 ORDER BY created_at, id`, issueID)
+	if err != nil {
+		return nil, fmt.Errorf("read merge history: %w", err)
+	}
+	out, err := db.CollectRows(rows, func(r db.CollectableRow) (HistoryEntry, error) {
+		var e HistoryEntry
+		var author, kind, authorVia *string
+		err := r.Scan(&e.ID, &e.Type, &e.At, &author, &kind, &authorVia, &e.Source, &e.Fingerprint, &e.OtherIssueID, &e.OtherTitle)
+		e.Author = actorOf(author, kind, authorVia)
+		return e, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read merge history: %w", err)
+	}
+	return out, nil
 }

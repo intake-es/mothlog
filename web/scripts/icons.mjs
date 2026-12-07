@@ -73,6 +73,9 @@ const ICONS = {
     'pencil-simple-line',
     'users',
     'shield-check',
+    'arrows-merge',
+    'arrows-split',
+    'intersect',
   ],
   fill: [],
   duotone: [

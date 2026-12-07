@@ -98,6 +98,7 @@ func register(mux *http.ServeMux, st *store.Store, opts Options) (*handlers, err
 	route("POST /api/0/issues/{id}/status", h.setStatus)
 	h.registerHistory(route)
 	h.registerAssign(route)
+	h.registerMerges(route)
 	route("GET /api/0/events/{id}/{$}", h.event)
 	h.registerReleases(route)
 	h.registerMonitors(route)

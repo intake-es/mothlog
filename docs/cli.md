@@ -66,6 +66,16 @@ A token's name is who it is: it is the author of its comments and status changes
 
 `tokens create` prints the token once, and it stays wherever the output of that command stays: if your platform keeps the logs of one-off tasks, whoever reads those logs can read it. If more people can read them than should use the API, revoke it and create another one somewhere else.
 
+## Issues
+
+```sh
+mothlog issues related <id>                  # issues seen in the same trace and span, and the fingerprints merged into it
+mothlog issues merge <into> <id> [<id>…]     # merges the issues into <into>
+mothlog issues unmerge <id> <fingerprint>    # splits a merged fingerprint off into an issue of its own
+```
+
+What merging and splitting move is in [Related issues, merging and splitting](api.md#related-issues-merging-and-splitting). The history records them as done from the command line, without an author.
+
 ## People
 
 ```sh

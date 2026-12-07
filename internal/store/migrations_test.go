@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/intake-es/mothlog/internal/db"
+	"github.com/intake-es/mothlog/internal/event"
 	"github.com/pressly/goose/v3"
 
 	"github.com/intake-es/mothlog/migrations"
@@ -860,6 +861,10 @@ func TestMigrationCompressedEvents(t *testing.T) {
 	if _, err := p.ApplyVersion(ctx, 22, true); err != nil {
 		t.Fatal(err)
 	}
+	// La conversión de hoy guarda también la traza, de la 00028.
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := s.ConvertLegacyEvents(ctx, DefaultConvertOptions(nil)); err != nil || n != 1 {
 		t.Fatalf("convertidos %d, %v", n, err)
 	}
@@ -871,6 +876,73 @@ func TestMigrationCompressedEvents(t *testing.T) {
 }
 
 func storeOn(pool *pgxpool.Pool) *Store { return &Store{pool: db.NewPostgres(pool)} }
+
+// Los eventos de antes de la 00028, comprimidos o aún en jsonb, se quedan sin
+// traza hasta que FillEventTraces los rellena.
+func TestMigrationEventTraces(t *testing.T) {
+	ctx := context.Background()
+	u := testSchemaURL(t, migrationsOnlyPostgres)
+	pool, err := pgxpool.New(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS,
+		goose.WithSlog(slog.New(slog.NewTextHandler(io.Discard, nil))), goose.WithAllowOutofOrder(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 27); err != nil {
+		t.Fatal(err)
+	}
+	var project, issue int64
+	if err := pool.QueryRow(ctx, `INSERT INTO projects (name, public_key) VALUES ('api', 'clave-api') RETURNING id`).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, fingerprint, title, first_seen, last_seen, event_count)
+		VALUES ($1, 'fp', 'KeyError', now(), now(), 2) RETURNING id`, project).Scan(&issue); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := EncodeEvent(&event.Event{Level: "error", Contexts: []byte(`{"trace":{"trace_id":"AA11","span_id":"bb22"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO events (issue_id, project_id, event_id, occurred_at, data_zstd)
+		VALUES ($1, $2, gen_random_uuid(), now(), $3)`, issue, project, enc.Data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO events (issue_id, project_id, event_id, occurred_at, data)
+		VALUES ($1, $2, gen_random_uuid(), now(), '{"level": "error", "contexts": {"trace": {"trace_id": "cc33", "span_id": 7}}}')`,
+		issue, project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := storeOn(pool)
+	if r, err := s.RelatedIssues(ctx, issue); err != nil || !r.Pending {
+		t.Fatalf("antes de rellenar: %+v, %v", r, err)
+	}
+	if n, err := s.FillEventTraces(ctx, DefaultFillTraceOptions(nil)); err != nil || n != 2 {
+		t.Fatalf("rellenados %d, %v", n, err)
+	}
+	rows, err := pool.Query(ctx, `SELECT trace_id || '/' || span_id FROM events ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"aa11/bb22", "cc33/"}; !slices.Equal(got, want) {
+		t.Errorf("trazas %q, quiero %q", got, want)
+	}
+	if _, err := p.Down(ctx); err != nil {
+		t.Fatalf("bajar la 00028: %v", err)
+	}
+}
 
 func TestMigrationDefaultAlerts(t *testing.T) {
 	ctx := context.Background()

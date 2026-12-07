@@ -182,11 +182,11 @@ export interface IssueComment {
   mine: boolean;
 }
 
-export type ChangeSource = 'ui' | 'api' | 'mcp' | 'ingest' | 'deploy' | 'linear' | 'github';
+export type ChangeSource = 'ui' | 'api' | 'mcp' | 'ingest' | 'deploy' | 'linear' | 'github' | 'cli';
 
-/** Un comentario, un cambio de estado, una asignación o una issue creada a mano del historial de un error. */
+/** Un comentario, un cambio de estado, una asignación, una issue creada a mano, una fusión o una separación del historial de un error. */
 export interface HistoryEntry {
-  type: 'comment' | 'status' | 'assignment' | 'link';
+  type: 'comment' | 'status' | 'assignment' | 'link' | 'merge' | 'unmerge';
   id: number;
   at: string;
   /** Vacío en los cambios de la ingesta y de los despliegues. */
@@ -204,6 +204,37 @@ export interface HistoryEntry {
   previous?: Actor;
   /** En las issues de Linear creadas a mano. */
   link?: IssueLink;
+  /** En las fusiones y separaciones: la huella y el otro issue. */
+  fingerprint?: string;
+  other_issue_id?: number;
+  other_title?: string;
+}
+
+/** Un issue que sale con otro en la misma traza y el mismo span. */
+export interface RelatedIssue extends Issue {
+  /** En cuántos spans distintos han coincidido. */
+  together: number;
+  last_together: string;
+}
+
+export interface RelatedIssues {
+  issue_id: number;
+  data: RelatedIssue[];
+  /** Aún quedan eventos de antes sin traza: puede haber más. */
+  pending: boolean;
+}
+
+/** La huella de un issue fusionado en otro. */
+export interface MergedFingerprint {
+  fingerprint: string;
+  grouping_version: number;
+  origin_issue_id: number;
+  title: string;
+  culprit: string;
+  count: number;
+  first_seen: string;
+  last_seen: string;
+  merged_at: string;
 }
 
 export interface TagValue {
@@ -806,6 +837,24 @@ export class Api {
       assignee: to.name,
       kind: to.kind,
     });
+  }
+
+  related(issueId: number): Observable<RelatedIssues> {
+    return this.http.get<RelatedIssues>(`${BASE}/issues/${issueId}/related/`);
+  }
+
+  mergedFingerprints(issueId: number): Observable<Page<MergedFingerprint>> {
+    return this.http.get<Page<MergedFingerprint>>(`${BASE}/issues/${issueId}/fingerprints/`);
+  }
+
+  /** Fusiona issues en into y devuelve into. */
+  merge(into: number, issues: number[]): Observable<Issue> {
+    return this.http.post<Issue>(`${BASE}/issues/${into}/merge/`, { issues });
+  }
+
+  /** Separa la huella del issue y devuelve el issue que sale. */
+  unmerge(issueId: number, fingerprint: string): Observable<Issue> {
+    return this.http.post<Issue>(`${BASE}/issues/${issueId}/unmerge/`, { fingerprint });
   }
 
   setStatus(issueId: number, status: IssueStatus): Observable<Issue> {

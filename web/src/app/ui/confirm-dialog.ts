@@ -9,9 +9,9 @@ import {
 } from '@angular/core';
 
 /**
- * Un modal para confirmar algo que no se deshace: el título, el texto y dos
- * botones. Escape o el fondo cancelan; el foco empieza en Cancelar y no sale
- * del modal.
+ * Un modal para confirmar algo que no se deshace: el título, el texto, lo que
+ * se le pase dentro (unas opciones) y dos botones. Escape o el fondo cancelan;
+ * el foco empieza en Cancelar y no sale del modal.
  */
 @Component({
   selector: 'app-confirm-dialog',
@@ -29,6 +29,7 @@ import {
     >
       <h2 id="confirm-title" class="dialog__title">{{ heading() }}</h2>
       <p id="confirm-text" class="dialog__text">{{ text() }}</p>
+      <ng-content />
       @if (error()) {
         <p class="dialog__error" role="alert">{{ error() }}</p>
       }
@@ -157,7 +158,9 @@ export class ConfirmDialog {
 
   /** Tab y Mayús+Tab dan la vuelta dentro del modal. */
   protected trap(event: Event): void {
-    const buttons = [...this.box().nativeElement.querySelectorAll('button')];
+    const buttons = [
+      ...this.box().nativeElement.querySelectorAll<HTMLElement>('button, input:not([disabled])'),
+    ];
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
     const shift = (event as KeyboardEvent).shiftKey;

@@ -10,7 +10,8 @@ import {
   untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import type { Subscription } from 'rxjs';
+import { forkJoin, type Observable, of, type Subscription } from 'rxjs';
+import { map, switchMap } from 'rxjs/operators';
 import {
   Api,
   apiError,
@@ -24,6 +25,7 @@ import { ago, count, fullDate, STATUS_BADGE, STATUS_LABEL, splitTitle } from '..
 import { I18n, type Key, plural } from '../../core/i18n';
 import { DEFAULT_QUERY, MINE, type SearchStatus, setTerm, termValue } from '../../core/search';
 import { Avatar } from '../../ui/avatar';
+import { ConfirmDialog } from '../../ui/confirm-dialog';
 import { Icon } from '../../ui/icon';
 import { Pick, type PickOption } from '../../ui/pick';
 import { Sparkline } from '../../ui/sparkline';
@@ -64,7 +66,7 @@ interface Row {
 
 @Component({
   selector: 'app-issue-list',
-  imports: [RouterLink, Avatar, Icon, Pick, Sparkline, SearchBar],
+  imports: [RouterLink, Avatar, ConfirmDialog, Icon, Pick, Sparkline, SearchBar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './issue-list.html',
   styleUrl: './issue-list.css',
@@ -169,6 +171,30 @@ export class IssueListPage {
     });
   });
 
+  /** Los errores elegidos para fusionarlos o separar sus huellas, por id. */
+  protected readonly selected = signal<ReadonlySet<number>>(new Set());
+  protected readonly selectedIssues = computed(() =>
+    this.issues().filter((i) => this.selected().has(i.id)),
+  );
+  protected readonly selectedLabel = computed(() =>
+    plural('list.selected', this.selectedIssues().length),
+  );
+  /** Solo se fusionan dos o más del mismo proyecto. */
+  protected readonly canMerge = computed(() => {
+    const list = this.selectedIssues();
+    return list.length >= 2 && list.every((i) => i.project_id === list[0].project_id);
+  });
+  protected readonly mergeOpen = signal(false);
+  /** El que queda; por defecto, el de más eventos. */
+  protected readonly mergeTarget = signal<number | null>(null);
+  protected readonly busy = signal(false);
+  private readonly actionFailure = signal<unknown>(null);
+  protected readonly actionError = computed(() =>
+    this.actionFailure() === null ? '' : apiError(this.actionFailure()),
+  );
+  protected readonly toast = signal('');
+  private toastTimer?: ReturnType<typeof setTimeout>;
+
   private sub?: Subscription;
 
   constructor() {
@@ -182,7 +208,10 @@ export class IssueListPage {
       untracked(() => this.load(params));
     });
 
-    inject(DestroyRef).onDestroy(() => this.sub?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.sub?.unsubscribe();
+      clearTimeout(this.toastTimer);
+    });
   }
 
   /** El estado va en la búsqueda (is:), así que a la API se le pide con status=all. */
@@ -197,6 +226,7 @@ export class IssueListPage {
 
   private load(params: ReturnType<IssueListPage['params']>): void {
     this.sub?.unsubscribe();
+    this.selected.set(new Set());
     this.loading.set(true);
     this.failure.set(null);
     this.sub = this.api.issues({ ...params, limit: PAGE }).subscribe({
@@ -264,5 +294,108 @@ export class IssueListPage {
 
   protected clearFilters(): void {
     void this.router.navigate([], { queryParams: {} });
+  }
+
+  protected toggle(id: number): void {
+    this.selected.update((set) => {
+      const next = new Set(set);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  protected clearSelection(): void {
+    this.selected.set(new Set());
+  }
+
+  protected openMerge(): void {
+    const list = this.selectedIssues();
+    if (!this.canMerge()) {
+      this.notify(this.t('list.mergeProjects'));
+      return;
+    }
+    const top = list.reduce((a, b) => (b.count > a.count ? b : a));
+    this.mergeTarget.set(top.id);
+    this.actionFailure.set(null);
+    this.mergeOpen.set(true);
+  }
+
+  protected closeMerge(): void {
+    if (!this.busy()) {
+      this.mergeOpen.set(false);
+    }
+  }
+
+  protected merge(): void {
+    const into = this.mergeTarget();
+    if (into === null || this.busy()) {
+      return;
+    }
+    const others = this.selectedIssues()
+      .map((i) => i.id)
+      .filter((id) => id !== into);
+    this.busy.set(true);
+    this.actionFailure.set(null);
+    this.api.merge(into, others).subscribe({
+      next: (issue) => {
+        this.busy.set(false);
+        this.mergeOpen.set(false);
+        this.notify(this.t('list.mergedInto', { id: issue.id }));
+        this.load(this.params());
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.actionFailure.set(err);
+      },
+    });
+  }
+
+  /** Separa todas las huellas fusionadas en los elegidos. */
+  protected split(): void {
+    if (this.busy()) {
+      return;
+    }
+    const ids = this.selectedIssues().map((i) => i.id);
+    this.busy.set(true);
+    forkJoin(
+      ids.map((id) =>
+        this.api.mergedFingerprints(id).pipe(
+          switchMap((page): Observable<number> => {
+            if (page.data.length === 0) {
+              return of(0);
+            }
+            return forkJoin(page.data.map((f) => this.api.unmerge(id, f.fingerprint))).pipe(
+              map((out) => out.length),
+            );
+          }),
+        ),
+      ),
+    ).subscribe({
+      next: (counts) => {
+        this.busy.set(false);
+        const n = counts.reduce((a, b) => a + b, 0);
+        this.notify(n === 0 ? this.t('list.splitNone') : plural('list.splitDone', n));
+        if (n > 0) {
+          this.load(this.params());
+        }
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.notify(apiError(err));
+        this.load(this.params());
+      },
+    });
+  }
+
+  protected countLabel(n: number): string {
+    return `${count(n)} ${plural('list.unit', n)}`;
+  }
+
+  private notify(message: string): void {
+    clearTimeout(this.toastTimer);
+    this.toast.set(message);
+    this.toastTimer = setTimeout(() => this.toast.set(''), 2600);
   }
 }

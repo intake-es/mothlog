@@ -278,6 +278,95 @@ describe('IssueListPage', () => {
     expect(el.querySelector('.more')).toBeNull();
   });
 
+  describe('selección', () => {
+    async function withIssues(list: Issue[]) {
+      const fixture = await render();
+      http.expectOne((r) => r.url === '/api/0/issues/').flush({ data: list });
+      await fixture.whenStable();
+      const el: HTMLElement = fixture.nativeElement;
+      const pick = async (i: number) => {
+        (el.querySelectorAll('.item__pick input')[i] as HTMLInputElement).click();
+        await fixture.whenStable();
+      };
+      const action = (text: string) =>
+        Array.from(el.querySelectorAll<HTMLButtonElement>('.selection button')).find((b) =>
+          b.textContent?.includes(text),
+        ) as HTMLButtonElement;
+      return { fixture, el, pick, action };
+    }
+
+    it('fusiona los elegidos en el que se elija; por defecto, el de más eventos', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3 }),
+        issue({ id: 2, count: 40, title: 'HTTPError: 502', type: 'HTTPError' }),
+        issue({ id: 3, count: 7 }),
+      ]);
+      expect(el.querySelector('.selection')).toBeNull();
+      await pick(0);
+      expect(el.querySelector('.selection')?.textContent).toContain('1 seleccionado');
+      expect(action('Fusionar…').disabled).toBe(true);
+      await pick(1);
+      await pick(2);
+      expect(el.querySelector('.selection')?.textContent).toContain('3 seleccionados');
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const radios = el.querySelectorAll<HTMLInputElement>('app-confirm-dialog input[type=radio]');
+      expect(radios.length).toBe(3);
+      expect(radios[1].checked).toBe(true);
+      radios[2].click();
+      await fixture.whenStable();
+      const confirm = el.querySelector('app-confirm-dialog .btn--danger') as HTMLButtonElement;
+      expect(confirm.textContent).toContain('Fusionar en el #3');
+      confirm.click();
+      const req = http.expectOne('/api/0/issues/3/merge/');
+      expect(req.request.body).toEqual({ issues: [1, 2] });
+      req.flush(issue({ id: 3, count: 50 }));
+      http
+        .expectOne((r) => r.url === '/api/0/issues/')
+        .flush({ data: [issue({ id: 3, count: 50 })] });
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      expect(el.querySelector('.selection')).toBeNull();
+      expect(el.querySelector('.toast')?.textContent).toContain('Fusionados en el #3');
+    });
+
+    it('no fusiona errores de proyectos distintos', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1 }),
+        issue({ id: 2, project_id: 1, project: 'backend' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      expect(el.querySelector('.toast')?.textContent).toContain(
+        'Solo se pueden fusionar errores del mismo proyecto.',
+      );
+    });
+
+    it('separa las huellas fusionadas de los elegidos', async () => {
+      const { fixture, el, pick, action } = await withIssues([issue({ id: 1 }), issue({ id: 2 })]);
+      await pick(0);
+      await pick(1);
+      action('Separar fusionados').click();
+      http.expectOne('/api/0/issues/1/fingerprints/').flush({
+        data: [{ fingerprint: 'f1' }, { fingerprint: 'f2' }],
+      });
+      http.expectOne('/api/0/issues/2/fingerprints/').flush({ data: [] });
+      const reqs = http.match('/api/0/issues/1/unmerge/');
+      expect(reqs.map((r) => r.request.body)).toEqual([
+        { fingerprint: 'f1' },
+        { fingerprint: 'f2' },
+      ]);
+      reqs[0].flush(issue({ id: 8 }));
+      reqs[1].flush(issue({ id: 9 }));
+      http.expectOne((r) => r.url === '/api/0/issues/').flush({ data: [issue({ id: 1 })] });
+      await fixture.whenStable();
+      expect(el.querySelector('.toast')?.textContent).toContain('2 huellas separadas');
+    });
+  });
+
   describe('en inglés', () => {
     const rowsData = () => [
       issue({}),

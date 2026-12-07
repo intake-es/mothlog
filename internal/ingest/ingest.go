@@ -317,7 +317,12 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 		return res, in.recordTags(ctx, tx, res.IssueID, ev)
 	}
 
-	eventRow, err := store.InsertEvent(ctx, tx, store.NewEvent{IssueID: res.IssueID, ProjectID: projectID, Event: ev, ReceivedAt: now, Encoded: data})
+	merged := ""
+	if found != nil {
+		merged = found.merged
+	}
+	eventRow, err := store.InsertEvent(ctx, tx, store.NewEvent{IssueID: res.IssueID, ProjectID: projectID, Event: ev, ReceivedAt: now,
+		Encoded: data, Fingerprint: merged})
 	if err != nil {
 		return res, err
 	}
@@ -336,12 +341,14 @@ type lockedIssue struct {
 	storedHour   *time.Time
 	storedInHour int
 	lastStoredAt *time.Time
+	// merged es la huella del evento si es la de un issue fusionado en este.
+	merged string
 }
 
 // findIssue bloquea el issue del evento: el de su huella con la versión
 // actual de la agrupación o, si no hay, el de la primera versión anterior que
 // tenga uno. Así los issues abiertos con una versión vieja siguen recibiendo
-// sus eventos.
+// sus eventos. Una huella fusionada en otro issue lleva a ese.
 func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*lockedIssue, error) {
 	for _, fp := range g.Fingerprints() {
 		found, err := lockIssue(ctx, tx, projectID, fp)
@@ -354,16 +361,23 @@ func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*loc
 
 func lockIssue(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {
 	var li lockedIssue
+	var own string
 	err := tx.QueryRow(ctx, `
-		SELECT id, status, COALESCE(resolved_in_release, ''), COALESCE(fixed_in_release, ''), resolved_at,
+		SELECT id, fingerprint, status, COALESCE(resolved_in_release, ''), COALESCE(fixed_in_release, ''), resolved_at,
 			stored_hour, stored_in_hour, last_stored_at FROM issues
-		WHERE project_id = $1 AND fingerprint = $2`+tx.Dialect().ForUpdate(), projectID, fp).Scan(&li.id, &li.status, &li.resolvedIn, &li.fixedIn, &li.resolvedAt,
+		WHERE id = COALESCE(
+			(SELECT f.issue_id FROM issue_fingerprints f WHERE f.project_id = $1 AND f.fingerprint = $2),
+			(SELECT o.id FROM issues o WHERE o.project_id = $1 AND o.fingerprint = $2))`+tx.Dialect().ForUpdate(),
+		projectID, fp).Scan(&li.id, &own, &li.status, &li.resolvedIn, &li.fixedIn, &li.resolvedAt,
 		&li.storedHour, &li.storedInHour, &li.lastStoredAt)
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("find issue: %w", err)
+	}
+	if own != fp {
+		li.merged = fp
 	}
 	return &li, nil
 }

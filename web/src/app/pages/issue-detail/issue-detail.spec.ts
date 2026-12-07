@@ -142,6 +142,17 @@ describe('IssueDetailPage', () => {
         req.flush({ data: [] });
       }
     }
+    // «Seen together with» pide los relacionados y las huellas fusionadas; tiene su propio spec.
+    for (const req of http.match('/api/0/issues/5/related/')) {
+      if (!req.cancelled) {
+        req.flush({ issue_id: 5, data: [], pending: false });
+      }
+    }
+    for (const req of http.match('/api/0/issues/5/fingerprints/')) {
+      if (!req.cancelled) {
+        req.flush({ data: [] });
+      }
+    }
     http.verify();
   });
 
@@ -550,6 +561,7 @@ describe('IssueDetailPage', () => {
         'Exception',
         'Breadcrumbs',
         'Events',
+        'Seen together with',
         'History',
         'Assignee',
         'Links',

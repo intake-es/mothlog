@@ -1,0 +1,141 @@
+.hint,
+.empty {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.hint {
+  margin: -0.45rem 0 0.75rem;
+}
+
+.link {
+  margin-left: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rel {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.rel__item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  min-height: 52px;
+  padding: 0.55rem 0.6rem 0.55rem 0.75rem;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.rel__item + .rel__item {
+  border-top: 1px solid var(--border);
+}
+
+.rel__item:hover {
+  background: var(--bg-surface);
+}
+
+.rel__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rel__title {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.rel__title:hover .rel__message {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.rel__id {
+  margin-right: 0.4rem;
+  color: var(--text-subtle);
+}
+
+.rel__type {
+  margin-right: 0.35rem;
+  font-weight: 600;
+}
+
+.rel__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin-top: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.rel__fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rel__fact svg {
+  width: 12px;
+  height: 12px;
+}
+
+.rel__fp {
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.rel__action {
+  flex: 0 0 auto;
+}
+
+.note {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-top: 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.note svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sub {
+  margin: 1.1rem 0 0.6rem;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .rel__item {
+    flex-wrap: wrap;
+  }
+
+  .rel__title {
+    white-space: normal;
+  }
+}

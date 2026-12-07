@@ -54,6 +54,10 @@ type IssueContext struct {
 	Tags         IssueTags
 	Environments []ValueCount
 	History      []HistoryEntry
+	// Related son los issues que salen con él en la misma traza y el mismo span.
+	Related RelatedIssues
+	// Merged son las huellas fusionadas en él.
+	Merged []MergedFingerprint
 }
 
 // IssueContextIn reúne el detalle del issue (con los recuentos de env), el
@@ -78,6 +82,12 @@ func (s *Store) IssueContextIn(ctx context.Context, id int64, env, ref string, v
 		return IssueContext{}, err
 	}
 	if c.History, err = s.History(ctx, id, viewer); err != nil {
+		return IssueContext{}, err
+	}
+	if c.Related, err = s.RelatedIssues(ctx, id); err != nil {
+		return IssueContext{}, err
+	}
+	if c.Merged, err = s.MergedFingerprints(ctx, id); err != nil {
 		return IssueContext{}, err
 	}
 	return c, nil

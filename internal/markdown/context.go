@@ -144,6 +144,7 @@ func writeContext(c store.IssueContext, url string, l level, max int, st style) 
 	}
 
 	writeLinks(&b, c.Links, st)
+	writeRelated(&b, c, st)
 	writeContextTags(&b, c.Tags, st)
 	writeContextEvent(&b, c, l, st)
 	writeHistory(&b, c.History, l.history, st)
@@ -184,6 +185,33 @@ func writeLinks(b *strings.Builder, links []store.IssueLink, st style) {
 			fmt.Fprintf(b, ", %s", oneLine(l.URL))
 		}
 		b.WriteString("\n")
+	}
+}
+
+// writeRelated escribe los issues que salen con este en la misma traza y el
+// mismo span y las huellas fusionadas en él. Sin ninguno, nada.
+func writeRelated(b *strings.Builder, c store.IssueContext, st style) {
+	tr := st.l.T
+	if len(c.Related.Data) > 0 || c.Related.Pending {
+		b.WriteString(tr("\n## Seen together with\n\n", "\n## Visto junto con\n\n"))
+		b.WriteString(tr("Issues with events in the same trace and span as this one's latest events, often the same failure in another layer; to join them, `merge_issues`.\n\n",
+			"Issues con eventos en la misma traza y el mismo span que los últimos de este, muchas veces el mismo fallo en otra capa; para juntarlos, `merge_issues`.\n\n"))
+		for _, r := range c.Related.Data {
+			fmt.Fprintf(b, tr("- Issue %d: %s (%s); together in %d %s, last %s\n", "- Issue %d: %s (%s); juntos en %d %s, el último %s\n"),
+				r.ID, st.text(r.Title), r.Status, r.Together, st.l.N(r.Together, "span", "spans", "span", "spans"), ts(r.LastTogether))
+		}
+		if c.Related.Pending {
+			b.WriteString(tr("- (older events are still being indexed by trace; there may be more)\n",
+				"- (aún se están indexando por traza eventos antiguos; puede haber más)\n"))
+		}
+	}
+	if len(c.Merged) > 0 {
+		b.WriteString(tr("\n## Merged into this issue\n\n", "\n## Fusionados en este issue\n\n"))
+		for _, m := range c.Merged {
+			fmt.Fprintf(b, tr("- Fingerprint %s, was issue %d (%s): %d %s; to split it off again, `unmerge_issue`\n",
+				"- Huella %s, era el issue %d (%s): %d %s; para volver a separarla, `unmerge_issue`\n"),
+				codeSpan(m.Fingerprint), m.OriginIssueID, st.text(m.Title), m.Count, st.l.N(m.Count, "event", "events", "evento", "eventos"))
+		}
 	}
 }
 
@@ -310,6 +338,7 @@ var sourceNames = map[string][2]string{
 	store.SourceDeploy: {"on deploy", "al desplegar"},
 	store.SourceLinear: {"from Linear", "desde Linear"},
 	store.SourceGitHub: {"from GitHub", "desde GitHub"},
+	store.SourceCLI:    {"from the command line", "desde la línea de órdenes"},
 }
 
 func actor(a *store.Actor, st style) string {
@@ -358,6 +387,14 @@ func writeHistory(b *strings.Builder, h []store.HistoryEntry, keep int, st style
 		case "comment":
 			fmt.Fprintf(b, tr("- %s, %s commented:\n", "- %s, %s comentó:\n"), ts(e.At), actor(e.Author, st))
 			quote(b, e.Body)
+		case "merge":
+			fmt.Fprintf(b, tr("- %s, %s %s: merged issue %d into this one (%s, fingerprint %s)\n",
+				"- %s, %s %s: fusionó en este el issue %d (%s, huella %s)\n"),
+				ts(e.At), actor(e.Author, st), source, e.OtherIssueID, st.text(e.OtherTitle), codeSpan(e.Fingerprint))
+		case "unmerge":
+			fmt.Fprintf(b, tr("- %s, %s %s: split fingerprint %s; the other issue is %d (%s)\n",
+				"- %s, %s %s: separó la huella %s; el otro issue es el %d (%s)\n"),
+				ts(e.At), actor(e.Author, st), source, codeSpan(e.Fingerprint), e.OtherIssueID, st.text(e.OtherTitle))
 		case "assignment":
 			if e.Assignee == nil {
 				fmt.Fprintf(b, tr("- %s, %s %s: unassigned %s\n", "- %s, %s %s: desasignó a %s\n"), ts(e.At), actor(e.Author, st), source, actor(e.Previous, st))
