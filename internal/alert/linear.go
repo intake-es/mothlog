@@ -36,7 +36,8 @@ type linear struct {
 	unstarted string
 }
 
-var errLinearNotFound = errors.New("the Linear issue does not exist")
+// ErrLinearNotFound: la issue no existe en Linear (o se ha borrado).
+var ErrLinearNotFound = errors.New("the Linear issue does not exist")
 
 // linearRef es lo que se guarda de una issue de Linear: el identifier
 // (ERR-123) y la url van en el botón del aviso de Slack.
@@ -65,7 +66,7 @@ func (l *linear) send(ctx context.Context, p *pending) error {
 		} else {
 			is, err = l.commentOnly(ctx, p)
 		}
-		if err != nil && !errors.Is(err, errLinearNotFound) {
+		if err != nil && !errors.Is(err, ErrLinearNotFound) {
 			return err
 		}
 	}
@@ -160,7 +161,7 @@ func (l *linear) reopen(ctx context.Context, p *pending) (linearRef, error) {
 		return is, err
 	}
 	if !found {
-		return is, errLinearNotFound
+		return is, ErrLinearNotFound
 	}
 	if archived {
 		var out struct{ IssueUnarchive struct{ Success bool } }
@@ -202,7 +203,7 @@ func (l *linear) commentOnly(ctx context.Context, p *pending) (linearRef, error)
 		return is, err
 	}
 	if !found {
-		return is, errLinearNotFound
+		return is, ErrLinearNotFound
 	}
 	what, _ := kindText(p)
 	return is, l.comment(ctx, p, what)
@@ -378,6 +379,41 @@ type linearState struct {
 	Position float64
 }
 
+// LinearIssueState es el estado en que está una issue de Linear: su id, su
+// nombre ("In Progress") y su tipo (started, completed…).
+type LinearIssueState struct {
+	ID   string
+	Name string
+	Type string
+}
+
+// LinearIssueState lee con LINEAR_API_KEY el estado en que está ahora la
+// issue id de Linear; ErrLinearNotFound si allí no existe.
+func (a *Alerter) LinearIssueState(ctx context.Context, id string) (LinearIssueState, error) {
+	if a.linearKey == "" {
+		return LinearIssueState{}, errors.New("LINEAR_API_KEY is missing")
+	}
+	return a.linearFor(a.linearTeam, a.linearLabels).state(ctx, id)
+}
+
+func (l *linear) state(ctx context.Context, id string) (LinearIssueState, error) {
+	var out struct {
+		Issue *struct{ State LinearIssueState }
+	}
+	err := l.do(ctx, `query($id: String!) { issue(id: $id) { state { id name type } } }`, map[string]any{"id": id}, &out)
+	var gqlErr *gqlErrors
+	if (errors.As(err, &gqlErr) && gqlErr.notFound()) || (err == nil && out.Issue == nil) {
+		return LinearIssueState{}, ErrLinearNotFound
+	}
+	if err != nil {
+		return LinearIssueState{}, err
+	}
+	if out.Issue.State.Type == "" {
+		return LinearIssueState{}, errors.New("linear: the issue came without its state")
+	}
+	return out.Issue.State, nil
+}
+
 // moveTo pone la issue en el primer estado del equipo de la categoría, salvo
 // que ya esté en uno de ella. Devuelve el estado en que queda y si la ha movido.
 func (l *linear) moveTo(ctx context.Context, id, category string) (linearState, bool, error) {
@@ -393,7 +429,7 @@ func (l *linear) moveTo(ctx context.Context, id, category string) (linearState, 
 		map[string]any{"id": id}, &out)
 	var gqlErr *gqlErrors
 	if (errors.As(err, &gqlErr) && gqlErr.notFound()) || (err == nil && out.Issue == nil) {
-		return linearState{}, false, errLinearNotFound
+		return linearState{}, false, ErrLinearNotFound
 	}
 	if err != nil {
 		return linearState{}, false, err

@@ -67,7 +67,7 @@ func newWorld(t *testing.T) *world {
 	w.alerter = a
 	w.ing = ingest.NewIngester(w.db.Pool(), nil, a, quiet())
 	h := webhooks.New(w.db.Store, webhooks.Options{LinearSecret: linearSecret, GitHubSecret: githubSecret,
-		PublicURL: publicURLBase, Log: quiet()})
+		PublicURL: publicURLBase, Log: quiet(), LinearState: a.LinearIssueState})
 	mux := http.NewServeMux()
 	h.Register(mux)
 	w.hooks = httptest.NewServer(mux)
@@ -259,8 +259,9 @@ func TestRoundTripLinearAndGitHub(t *testing.T) {
 	if gi, _ := w.gh.Issue(repo, 1); gi.State != "closed" || gi.StateReason != "completed" {
 		t.Fatalf("GitHub: %s %s", gi.State, gi.StateReason)
 	}
-	if n := w.requests("linear", mark); n != 0 {
-		t.Errorf("el cambio de Linear ha vuelto a Linear: %d peticiones", n)
+	// La única petición a Linear es la que lee el estado en que está la issue.
+	if n, m := w.mutations("linear", mark), w.requests("linear", mark); n != 0 || m != 1 {
+		t.Errorf("el cambio de Linear ha vuelto a Linear: %d escrituras, %d peticiones (quiero 0 y 1)", n, m)
 	}
 	if l := w.linkOf(t, id, store.ProviderLinear, store.LinkIssue); l.State != store.LinkClosed || l.StateName != "Done" {
 		t.Errorf("estado del enlace de Linear: %+v", l)
@@ -476,6 +477,10 @@ func TestBadOrOldSignaturesAreRejected(t *testing.T) {
 	lurl := w.hooks.URL + webhooks.LinearPath
 	gurl := w.hooks.URL + webhooks.GitHubPath
 
+	// La issue está en Done en Linear, como dice la entrega; su propio webhook no se entrega.
+	if err := w.linear.SetState(lin.ExternalID, "Done", fakes.LinearActor{ID: "u1", Name: "Intruso"}); err != nil {
+		t.Fatal(err)
+	}
 	fresh := linearBody(t, lin.ExternalID, time.Now())
 	cases := []struct {
 		name string
