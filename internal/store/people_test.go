@@ -69,6 +69,41 @@ func TestLoginUniqueIgnoringCase(t *testing.T) {
 	}
 }
 
+// Renombrar a alguien se lleva también sus fusiones del historial.
+func TestRenamePersonKeepsMerges(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, err := s.SaveIdentity(ctx, Person{Login: "ana", Provider: LoginDev, Subject: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.CreateProject(ctx, "web", randomHex(t, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var into, other int64
+	for _, dst := range []*int64{&into, &other} {
+		if err := s.pool.QueryRow(ctx, `INSERT INTO issues (project_id, fingerprint, title, first_seen, last_seen, event_count)
+			VALUES ($1, $2, 'TypeError', now(), now(), 1) RETURNING id`, p.ID, randomHex(t, 8)).Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ana := Actor{Name: "ana", Kind: ActorUser}
+	if _, err := s.MergeIssues(ctx, into, []int64{other}, MergeChange{Actor: &ana, Source: SourceUI}); err != nil {
+		t.Fatal(err)
+	}
+	login, err := s.RenamePerson(ctx, "ana", "ana-nueva")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.History(ctx, into, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h) != 1 || h[0].Type != "merge" || h[0].Author == nil || h[0].Author.Name != login {
+		t.Fatalf("historial tras renombrar = %+v", h)
+	}
+}
+
 func TestLegacyGitHubSubject(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

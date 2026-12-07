@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/intake-es/mothlog/internal/db"
 	"github.com/intake-es/mothlog/internal/event"
 	"github.com/intake-es/mothlog/internal/store"
 )
@@ -280,6 +281,9 @@ func TestMergeAndUnmerge(t *testing.T) {
 			if n := countRows(t, e.s, `SELECT count(*) FROM events WHERE issue_id = $1 AND fingerprint = $2`, target, svcFP); n != 3 {
 				t.Errorf("eventos con la huella del servicio: %d, quiero 3", n)
 			}
+			if c := mergedCount(t, e.s, target, svcFP); c != 3 {
+				t.Errorf("recuento de la huella del servicio: %d, quiero 3", c)
+			}
 
 			// Separar devuelve la huella, con sus eventos, a su issue y a su id.
 			split, err := e.s.UnmergeIssue(ctx, target, svcFP, store.MergeChange{Actor: admin, Source: store.SourceMCP}, tagsOf)
@@ -329,6 +333,129 @@ func TestMergeAndUnmerge(t *testing.T) {
 				t.Error("separa la huella propia del issue")
 			}
 		})
+	}
+}
+
+func mergedCount(t *testing.T, s *store.Store, issueID int64, fp string) int64 {
+	t.Helper()
+	fps, err := s.MergedFingerprints(context.Background(), issueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fps {
+		if f.Fingerprint == fp {
+			return f.Count
+		}
+	}
+	t.Fatalf("la huella %s no está fusionada en %d", fp, issueID)
+	return 0
+}
+
+// Un evento de una huella fusionada que no se guarda (por el tope por hora)
+// cuenta igual para la huella, en el lote y uno a uno, y al separarla se lo
+// lleva su issue.
+func TestMergedFingerprintCountsDropped(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	for _, path := range []string{"lote", "uno a uno"} {
+		t.Run(path, func(t *testing.T) {
+			e := newBatchEnv(t, now)
+			ingest := func(lim Limits, evs ...*event.Event) []Result {
+				t.Helper()
+				var res []Result
+				var errs []error
+				if path == "lote" {
+					res, errs = e.together(t, evs, lim)
+				} else {
+					res, errs = e.oneByOne(t, evs, lim)
+				}
+				for _, err := range errs {
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				return res
+			}
+			at := func(m int) time.Time { return now.Add(time.Duration(m-60) * time.Minute) }
+			res := ingest(DefaultLimits(),
+				tracedEvent("exception", "", "", "u1", at(1)),
+				tracedEvent("service log", "", "", "u2", at(2)),
+			)
+			target, svc := res[0].IssueID, res[1].IssueID
+			by := store.MergeChange{Actor: &store.Actor{Name: "ana", Kind: store.ActorUser}, Source: store.SourceUI}
+			if _, err := e.s.MergeIssues(ctx, target, []int64{svc}, by); err != nil {
+				t.Fatal(err)
+			}
+			fps, err := e.s.MergedFingerprints(ctx, target)
+			if err != nil || len(fps) != 1 {
+				t.Fatalf("huellas fusionadas %+v, %v", fps, err)
+			}
+			fp := fps[0].Fingerprint
+
+			lim := DefaultLimits()
+			lim.PerIssuePerHour = 1
+			res = ingest(lim, tracedEvent("service log", "", "", "u3", at(3)))
+			if res[0].IssueID != target || res[0].Dropped != store.DropIssueLimit {
+				t.Fatalf("evento con tope: %+v", res[0])
+			}
+			if c := mergedCount(t, e.s, target, fp); c != 2 {
+				t.Errorf("recuento de la huella con un descartado: %d, quiero 2", c)
+			}
+			if got := countsOf(t, e.s, target); got.events != 3 {
+				t.Errorf("el que queda: %+v, quiero 3 eventos", got)
+			}
+
+			split, err := e.s.UnmergeIssue(ctx, target, fp, by, tagsOf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if split.Count != 2 {
+				t.Errorf("el separado tiene %d eventos, quiero 2", split.Count)
+			}
+			if got := countsOf(t, e.s, target); got.events != 1 {
+				t.Errorf("el que queda tras separar: %+v, quiero 1 evento", got)
+			}
+		})
+	}
+}
+
+// Si una fusión borra el issue de una huella mientras un evento lo busca, el
+// evento no encuentra fila y va a abrir uno nuevo con esa huella. createIssue
+// no lo deja abierto y la búsqueda de después da el issue que queda.
+func TestCreateIssueAfterConcurrentMerge(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	e := newBatchEnv(t, now)
+	target := e.issueOf(t, tracedEvent("exception", "", "", "u1", now.Add(-time.Hour)))
+	late := tracedEvent("service log", "", "", "u2", now.Add(-time.Minute))
+	absorbed := e.issueOf(t, late)
+	by := store.MergeChange{Actor: &store.Actor{Name: "ana", Kind: store.ActorUser}, Source: store.SourceUI}
+	if _, err := e.s.MergeIssues(ctx, target, []int64{absorbed}, by); err != nil {
+		t.Fatal(err)
+	}
+	g := Group(late)
+	err := db.BeginFunc(ctx, e.s.Pool(), func(tx db.Tx) error {
+		id, err := createIssue(ctx, tx, 1, g, late, now.Truncate(time.Hour), now)
+		if err != nil {
+			return err
+		}
+		if id != 0 {
+			t.Errorf("abre el issue %d con una huella fusionada", id)
+		}
+		found, err := findIssue(ctx, tx, 1, g)
+		if err != nil {
+			return err
+		}
+		if found == nil || found.id != target || found.merged != g.Fingerprint {
+			t.Errorf("tras no abrirlo, encuentra %+v; quiero %d por la huella fusionada", found, target)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, e.s, `SELECT count(*) FROM issues WHERE fingerprint = $1`, g.Fingerprint); n != 0 {
+		t.Errorf("quedan %d issues con la huella fusionada", n)
 	}
 }
 

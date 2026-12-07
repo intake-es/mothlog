@@ -224,26 +224,21 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 	}
 	if found == nil {
 		// Si otro evento con la misma huella abre el issue a la vez, el insert
-		// espera a que acabe y no inserta; entonces se trata como uno que ya existía.
-		err := tx.QueryRow(ctx, `
-			INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, first_seen, last_seen, event_count,
-				stored_hour, stored_in_hour, last_stored_at, first_release, grouping_version)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10, $11)
-			ON CONFLICT (project_id, fingerprint) DO NOTHING
-			RETURNING id`,
-			projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, now, nullable(ev.Release), g.Version).Scan(&res.IssueID)
-		switch {
-		case err == nil:
-			res.Outcome = New
-		case errors.Is(err, db.ErrNoRows):
-			if found, err = lockIssue(ctx, tx, projectID, g.Fingerprint); err != nil {
+		// espera a que acabe y no inserta; entonces se trata como uno que ya
+		// existía. También si la huella se acaba de fusionar en otro issue.
+		id, err := createIssue(ctx, tx, projectID, g, ev, hour, now)
+		if err != nil {
+			return res, err
+		}
+		if id != 0 {
+			res.IssueID, res.Outcome = id, New
+		} else {
+			if found, err = findIssue(ctx, tx, projectID, g); err != nil {
 				return res, err
 			}
 			if found == nil {
 				return res, errors.New("the issue disappeared after a conflict")
 			}
-		default:
-			return res, fmt.Errorf("create issue: %w", err)
 		}
 	}
 
@@ -303,6 +298,13 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 			found.id, ev.Timestamp, status, regressed, now, hour, stored, res.Dropped == "")
 		if err != nil {
 			return res, fmt.Errorf("update issue: %w", err)
+		}
+		// Como en el lote, la huella fusionada cuenta el evento aunque no se
+		// guarde, para que al separarla salga con sus recuentos.
+		if found.merged != "" {
+			if err := store.CountMergedFingerprint(ctx, tx, projectID, found.merged, 1, ev.Timestamp, ev.Timestamp); err != nil {
+				return res, err
+			}
 		}
 		if regressed {
 			if err := store.RecordRegression(ctx, tx, found.id, found.status, ev.Release); err != nil {
