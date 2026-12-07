@@ -1,6 +1,6 @@
 # Sending errors
 
-Mothlog receives what the Sentry SDKs send. Use the official SDK of your language and give it the DSN that `mothlog projects create <name>` prints ([Command line](cli.md#projects)): `https://<key>@<host>/<project id>`. Nothing else changes. The project's fixtures are recorded with `sentry-python` 2.75.0 and `@sentry/browser` 11.15.0.
+Mothlog receives what the Sentry SDKs send. Use the official SDK of your language and give it the DSN that `mothlog projects create <name>` prints ([Command line](cli.md#projects)): `https://<key>@<host>/<project id>`. Nothing else changes. The project's fixtures are recorded with `sentry-python` 2.75.0 and `@sentry/browser` 11.15.0, and every pull request runs a Rails app with the current `sentry-ruby` and `sentry-rails` against Mothlog ([Ruby and Rails](#ruby-and-rails)).
 
 What Mothlog keeps from the envelope is in [Ingestion](ingestion.md): errors and logged exceptions, sessions and cron check-ins. Transactions, spans, profiles, replays, attachments and client reports are accepted and ignored, so performance monitoring can stay on in the SDK without errors, but it shows nothing.
 
@@ -50,6 +50,38 @@ Sentry.init({
 
 Uncaught errors and unhandled promise rejections are sent by themselves; `Sentry.captureException(e)` sends one by hand. The same goes for the framework SDKs (`@sentry/react`, `@sentry/angular`…) and for `@sentry/node` on the server. The ingestion endpoint answers CORS, so a page on any origin can send to it. To see the original TypeScript instead of the minified code, [upload the source maps](#source-maps).
 
+## Ruby and Rails
+
+```sh
+bundle add sentry-ruby sentry-rails
+```
+
+```ruby
+# config/initializers/sentry.rb
+Sentry.init do |config|
+  config.dsn = "https://<key>@errors.example.com/3"
+  config.release = "shop@1.4.0"
+  config.breadcrumbs_logger = [:active_support_logger]  # Rails's breadcrumbs
+end
+```
+
+The environment is Rails's (`RAILS_ENV`) unless you set `config.environment`. Tested with `sentry-ruby` and `sentry-rails` 7.3.0, Rails 8.1 and Ruby 4.0: on every pull request, `tools/sdks/ruby-rails` runs a minimal Rails app with the SDK against Mothlog and checks what is stored.
+
+What works, as checked there:
+
+- An exception raised in a controller is sent by `sentry-rails` (mechanism `rails`, not handled), with its stack trace, the release and the environment. With `breadcrumbs_logger` as above, it also brings the request's breadcrumbs from Rails (`start_processing.action_controller`, `process_action.action_controller`); without it, there are none.
+- `Sentry.capture_message("…", level: :warning)` is an issue with that title and level; its culprit is the controller and action (`PaymentsController#retry_charge`).
+- `Sentry.set_user(id: …, email: …, username: …)` and `Sentry.set_tags(…)` in a `before_action` stay with that request's event: the issue counts the user and its tags count each value. They don't leak into other requests.
+- Frames of your app's files under `app/` are `in_app` and those of gems aren't, so errors are grouped by your code.
+
+What is different from what you might expect:
+
+- **Titles end with the class.** `sentry-ruby` sends the exception message with its class in parentheses, so the title reads `ZeroDivisionError: divided by 0 (ZeroDivisionError)`.
+- **The culprit can be a Ruby method.** Ruby reports methods written in C (`Integer#/`, `Hash#fetch`) at the line of your code that called them, and the SDK marks those frames `in_app`. When the error comes from one of them, the culprit is that method (`Integer in /`, `Hash in fetch`); the frame below it in the stack trace is your method.
+- **Crash-free stays at 100 %.** The SDK sends one session per request, added up, and counts a request that raised as `errored`, never as crashed, so crash-free sessions stay at 100 %; the requests with errors are in `sessions_errored` of the [release API](api.md). Those sessions don't carry the user, so there is no crash-free users figure.
+
+Not checked yet: background jobs (Active Job, Sidekiq), errors reported with `Rails.error.report`, and the SDK's cron check-ins. Transactions and the SDK's logs (`enable_logs`) are accepted and ignored, as with every SDK.
+
 ## Release health
 
 The SDKs send sessions: one per page load in the browser and, in the server SDKs, one per request, already added up per minute. With them, each release shows how many of its sessions and users had no crash, in the release list and detail, in the API (`health`) and in the MCP (`list_releases`, `get_release`):
@@ -64,6 +96,7 @@ What to turn on in the SDKs:
 
 - **Browser** (`@sentry/browser` and the framework SDKs): it is on through `browserSessionIntegration`, one of the default integrations. Only `release` in `Sentry.init` is needed; if you drop the default integrations, add it back.
 - **Python** (`sentry-sdk`): `auto_session_tracking` is on and, with the web integrations, sends the sessions of requests added up in `sessions` items. For a command-line app or a worker, call `sentry_sdk.start_session()` and `sentry_sdk.end_session()` around its life.
+- **Ruby** (`sentry-ruby` with `sentry-rails`): on by default (`auto_session_tracking`), one session per request, added up; requests that raise count as errored, not crashed ([Ruby and Rails](#ruby-and-rails)).
 - In all of them: `release` (without a release nothing is counted) and, to tell them apart, `environment`. Users come from the SDK's user (`Sentry.setUser({id})`, `sentry_sdk.set_user({"id": ...})`), which the SDK sends as `did`.
 
 How they are counted:

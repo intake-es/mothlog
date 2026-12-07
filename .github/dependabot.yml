@@ -48,6 +48,30 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
+  # Las apps de prueba de tools/sdks. Aquí sí entran las mayores de los SDK de
+  # Sentry: lo que se quiere saber es si la última funciona, y el job sdks de
+  # la CI lo dice en el mismo PR. Las de Rails y de la imagen de Ruby, a mano.
+  - package-ecosystem: bundler
+    directory: /tools/sdks/ruby-rails
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: actionpack
+        update-types: ["version-update:semver-major"]
+      - dependency-name: railties
+        update-types: ["version-update:semver-major"]
+    groups:
+      ruby-rails:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /tools/sdks/ruby-rails
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: docker-compose
     directory: /
     schedule:

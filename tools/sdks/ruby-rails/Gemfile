@@ -1,0 +1,8 @@
+source "https://rubygems.org"
+
+# Versiones fijas: las sube Dependabot (.github/dependabot.yml) y cada subida
+# pasa por el job sdks de la CI.
+gem "actionpack", "8.1.4.1"
+gem "railties", "8.1.4.1"
+gem "sentry-rails", "7.3.0"
+gem "sentry-ruby", "7.3.0"

@@ -71,7 +71,7 @@ cd web
 npm test   # Vitest
 ```
 
-`testdata/envelopes/` are envelopes recorded from real SDKs; how they were recorded and what each one must do is in [tools/fixtures/README.md](tools/fixtures/README.md). `tools/sentry-cli/prueba.sh` is an end-to-end test with the real `sentry-cli`, and `make carga` a load test ([Batches and performance](docs/ingestion.md#batches-and-performance)).
+`testdata/envelopes/` are envelopes recorded from real SDKs; how they were recorded and what each one must do is in [tools/fixtures/README.md](tools/fixtures/README.md). `tools/sentry-cli/prueba.sh` is an end-to-end test with the real `sentry-cli`; `go run ./tools/sdks ruby-rails` runs a Rails app with the real Ruby SDK against Mothlog, with Docker ([tools/sdks/README.md](tools/sdks/README.md)); and `make carga` is a load test ([Batches and performance](docs/ingestion.md#batches-and-performance)).
 
 ## Checks
 
@@ -88,6 +88,7 @@ CI runs these on every pull request, and they have to pass:
 | UI lint | `npm run lint` (Biome), in `web/` |
 | UI tests | `npm test`, in `web/` |
 | UI build | `npm run build`, in `web/` |
+| Real SDKs (Docker on Linux) | `go run ./tools/sdks <sdk>`, for each SDK in `tools/sdks/` |
 
 `make lint` runs `go vet`, `gofmt` and `golangci-lint`. The Go tests include `tools/enlaces`, which checks that every relative link in the Markdown files points to a file and a heading that exist; `go run ./tools/enlaces` runs it on its own.
 
@@ -96,7 +97,7 @@ CI runs these on every pull request, and they have to pass:
 - **Commits**: `type(scope): description`, with `feat`, `fix`, `docs`, `test`, `refactor`, `chore`…, and the scope being the area it touches (`ingest`, `mcp`, `alerts`, `ui`…). The body says what changed and why. The history, code comments and identifiers are in Spanish; English is fine if you don't write Spanish.
 - **What users see is in English and Spanish.** UI texts are in `web/src/app/core/i18n/en.ts` and `es.ts`, with the same keys; texts the server writes (alerts, Markdown, the MCP) go through `lang.T` with both. The API answers in English.
 - **Migrations**: a Postgres migration in `migrations/` and its SQLite version in `migrations/sqlite/`, with the same number. Never change a migration that has been released.
-- **Dependencies**: Dependabot keeps Go modules, npm packages, GitHub Actions (pinned by SHA) and Docker images (pinned by digest) up to date. To add an npm dependency, use npm 11 or newer, which resolves this lockfile's peers.
+- **Dependencies**: Dependabot keeps Go modules, npm packages, GitHub Actions (pinned by SHA), Docker images (pinned by digest) and the SDKs of the test apps in `tools/sdks/` up to date. To add an npm dependency, use npm 11 or newer, which resolves this lockfile's peers.
 - **Documentation**: if a change alters a command, a variable, a route or a behaviour that is documented, update the docs in the same pull request.
 
 ## Pull requests

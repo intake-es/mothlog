@@ -1,0 +1,41 @@
+{
+  "sdk": "sentry.ruby",
+  "release": "shop@1.4.0",
+  "environment": "production",
+  "sessions": {"total": 3, "errored": 2, "crashed": 0},
+  "issues": [
+    {
+      "title": "ZeroDivisionError: divided by 0 (ZeroDivisionError)",
+      "culprit": "Integer in /",
+      "level": "error",
+      "mechanism": "rails",
+      "handled": false,
+      "breadcrumbs": ["start_processing.action_controller", "process_action.action_controller"],
+      "in_app": [
+        "app/controllers/orders_controller.rb in average",
+        "app/models/order.rb in units_per_shipment",
+        "app/models/order.rb in /"
+      ]
+    },
+    {
+      "title": "Payment provider answered 503, retrying the charge",
+      "culprit": "PaymentsController#retry_charge",
+      "level": "warning",
+      "in_app": []
+    },
+    {
+      "title": "KeyError: key not found: \"enterprise\" (KeyError)",
+      "culprit": "Hash in fetch",
+      "level": "error",
+      "mechanism": "rails",
+      "handled": false,
+      "breadcrumbs": ["start_processing.action_controller", "process_action.action_controller"],
+      "in_app": [
+        "app/controllers/accounts_controller.rb in upgrade",
+        "app/controllers/accounts_controller.rb in fetch"
+      ],
+      "user": {"id": "42", "email": "ana@example.com", "username": "ana"},
+      "tags": {"plan": "pro", "feature": "upgrade"}
+    }
+  ]
+}
