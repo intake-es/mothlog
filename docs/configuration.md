@@ -112,7 +112,9 @@ The Compose files run Mothlog on `127.0.0.1:8000` inside the network of a Caddy 
 
 ## Sessions
 
-The session is a cookie signed with HMAC (`SESSION_SECRET`) with the login, the name and when it was issued. It is `HttpOnly`, `SameSite=Lax`, lasts 7 days and, with an https `PUBLIC_URL`, is `Secure` and carries the `__Host-` prefix (`__Host-ie_session`), so a subdomain can't set it.
+The session is a cookie signed with HMAC (`SESSION_SECRET`) with the login, the name and when it was issued. It is `HttpOnly`, `SameSite=Lax`, lasts 7 days and, with an https `PUBLIC_URL`, is `Secure` and carries the `__Host-` prefix (`__Host-mothlog_session`), so a subdomain can't set it. The state of a GitHub or OIDC sign-in goes for 10 minutes in `mothlog_oauth_state` or `mothlog_oidc_state`.
+
+Compatibility: before the rename to Mothlog, the cookies were `ie_session`, `ie_oauth_state` and `ie_oidc_state`. They are no longer read, so after updating everyone has to sign in once more; the old cookie stays in the browser, unused, until it expires.
 
 Each person has in the `people` table the time from which their sessions are valid, and every request with a cookie checks it: if it can't be read, there is no session. `POST /auth/logout` clears the cookie and sets that time to now, which ends the session on the server and in all of that person's browsers. If the database doesn't answer, logout answers 500 instead of 204: the session hasn't ended on the server, and it has to be repeated.
 

@@ -248,7 +248,7 @@ func TestGitHubLogin(t *testing.T) {
 		t.Errorf("la cookie de state no se borra: %+v", gone)
 	}
 	s := cookieNamed(res, sessionCookie)
-	if s == nil || s.Name != "__Host-ie_session" || !s.HttpOnly || !s.Secure || s.Domain != "" ||
+	if s == nil || s.Name != "__Host-mothlog_session" || !s.HttpOnly || !s.Secure || s.Domain != "" ||
 		s.SameSite != http.SameSiteLaxMode || s.Path != "/" || s.MaxAge != 7*24*3600 {
 		t.Fatalf("cookie de sesión = %+v", s)
 	}
@@ -729,6 +729,20 @@ func TestDevLoginWithPublicURL(t *testing.T) {
 		res := h.do(t, http.MethodPost, "/api/0/issues/1/status", []*http.Cookie{s}, map[string]string{"Origin": origin})
 		if res.StatusCode != want {
 			t.Errorf("Origin %s = %d; quiero %d", origin, res.StatusCode, want)
+		}
+	}
+}
+
+// Las cookies llevan el nombre de Mothlog: las de antes (ie_session,
+// ie_oauth_state, ie_oidc_state) ya no se leen ni se escriben.
+func TestCookieNames(t *testing.T) {
+	for got, want := range map[string]string{
+		sessionCookie:   "mothlog_session",
+		stateCookie:     "mothlog_oauth_state",
+		oidcStateCookie: "mothlog_oidc_state",
+	} {
+		if got != want {
+			t.Errorf("cookie %q; quiero %q", got, want)
 		}
 	}
 }

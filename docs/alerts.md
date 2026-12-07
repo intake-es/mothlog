@@ -85,7 +85,7 @@ A `POST` with `Content-Type: application/json`:
 - `markdown` is the `stacktrace.md`, ready for an agent.
 - `delivery` is the same in the retries of one alert.
 
-It comes with `X-Mothlog-Event` (the type), `X-Mothlog-Delivery` and `X-Mothlog-Signature: t=<Unix seconds>,v1=<signature>`, where the signature is the hex HMAC-SHA256, with the action's secret, of `<t>.<body>`. For now the headers from before the rename to Mothlog come too, with the same values (`X-Intake-Errors-Event`, `X-Intake-Errors-Delivery` and `X-Intake-Errors-Signature`); they go away in 2.0.0. To check it, with the body exactly as it arrived, without serializing it again:
+It comes with `X-Mothlog-Event` (the type), `X-Mothlog-Delivery` and `X-Mothlog-Signature: t=<Unix seconds>,v1=<signature>`, where the signature is the hex HMAC-SHA256, with the action's secret, of `<t>.<body>`. For now the headers from before the rename to Mothlog come too, with the same values (`X-Intake-Errors-Event`, `X-Intake-Errors-Delivery` and `X-Intake-Errors-Signature`); they go away in the next major version, 2.0.0, which isn't out yet. To check it, with the body exactly as it arrived, without serializing it again:
 
 ```python
 import hashlib, hmac, time

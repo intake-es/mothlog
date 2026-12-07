@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	oidcStateCookie = "ie_oidc_state"
+	oidcStateCookie = "mothlog_oidc_state"
 	// discoveryTTL y jwksTTL: cada cuánto se vuelven a pedir aunque no falte nada.
 	discoveryTTL = time.Hour
 	jwksTTL      = time.Hour

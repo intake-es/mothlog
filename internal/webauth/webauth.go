@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	sessionCookie = "ie_session"
-	stateCookie   = "ie_oauth_state"
+	sessionCookie = "mothlog_session"
+	stateCookie   = "mothlog_oauth_state"
 	sessionTTL    = 7 * 24 * time.Hour
 	stateTTL      = 10 * time.Minute
 	devLogin      = "dev"
