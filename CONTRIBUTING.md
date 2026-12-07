@@ -114,7 +114,8 @@ A maintainer reviews it and merges it squashed, with the title as the commit mes
 Maintainers publish a release by pushing a `vX.Y.Z` tag on a commit of `main`:
 
 ```sh
-git tag v1.0.0 origin/main && git push origin v1.0.0
+v=vX.Y.Z   # the new version
+git tag $v origin/main && git push origin $v
 ```
 
 `.github/workflows/release.yml` runs in the `release` environment: its first step fails if the tagged commit isn't on `main`, and then GoReleaser builds the UI and the four binaries, with the version, commit and date inside (`mothlog version`), and publishes the release on GitHub, with notes from the commits, and the image on `ghcr.io`.

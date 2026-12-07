@@ -90,7 +90,7 @@ The UI is in English and Spanish, and follows the browser's language. What the s
 
 ## Install
 
-- **Docker:** `ghcr.io/intake-es/mothlog`, multi-arch (amd64 and arm64), distroless, without a shell or root, on port 8000. There is a tag per version (`ghcr.io/intake-es/mothlog:1.0.0`) and `latest`, the newest one that isn't a pre-release.
+- **Docker:** `ghcr.io/intake-es/mothlog`, multi-arch (amd64 and arm64), distroless, without a shell or root, on port 8000. There is a tag per version, without the `v` (`ghcr.io/intake-es/mothlog:<version>`), and `latest`, the newest one that isn't a pre-release.
 
   ```sh
   docker run -p 8000:8000 -e DATABASE_URL=postgres://… -e PUBLIC_URL=https://errors.example.com ghcr.io/intake-es/mothlog:latest
@@ -102,7 +102,8 @@ The UI is in English and Spanish, and follows the browser's language. What the s
   <summary>Download and check it</summary>
 
   ```sh
-  v=1.0.0; os=linux; arch=amd64   # or darwin, arm64
+  os=linux; arch=amd64   # or darwin, arm64
+  v=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/intake-es/mothlog/releases/latest); v=${v##*/v}   # the latest release
   curl -fsSLO https://github.com/intake-es/mothlog/releases/download/v$v/mothlog_${v}_${os}_${arch}.tar.gz
   curl -fsSLO https://github.com/intake-es/mothlog/releases/download/v$v/checksums.txt
   sha256sum --ignore-missing -c checksums.txt   # on macOS: shasum -a 256 --ignore-missing -c checksums.txt

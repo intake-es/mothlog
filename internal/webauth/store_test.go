@@ -80,7 +80,7 @@ func TestSessionRevokedOnServer(t *testing.T) {
 	}
 
 	before := cookieNamed(h.login(t, "ana", "/"), sessionCookie)
-	if before == nil || before.Name != "__Host-ie_session" {
+	if before == nil || before.Name != "__Host-mothlog_session" {
 		t.Fatalf("cookie = %+v", before)
 	}
 	works("recién entrada", before, http.StatusOK)
@@ -109,6 +109,13 @@ func TestSessionRevokedOnServer(t *testing.T) {
 	// Una cookie bien firmada de alguien que no está en people no vale.
 	ghost, _ := h.auth.sign("session", Session{Login: "nadie", IssuedAt: h.clock.now.UnixMicro(), Expires: h.clock.now.Add(time.Hour).Unix()})
 	works("de alguien que no está", &http.Cookie{Name: h.auth.sessionName(), Value: ghost}, http.StatusUnauthorized)
+
+	// La sesión válida con el nombre de cookie de antes de Mothlog ya no entra:
+	// cambiar el nombre cierra las sesiones una vez.
+	h.later()
+	current := cookieNamed(h.login(t, "ana", "/"), sessionCookie)
+	works("con el nombre de hoy", current, http.StatusOK)
+	works("con el nombre viejo", &http.Cookie{Name: "__Host-ie_session", Value: current.Value}, http.StatusUnauthorized)
 }
 
 func TestGitHubIdentityByID(t *testing.T) {
