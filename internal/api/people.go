@@ -99,13 +99,32 @@ func canManageTokens(p Principal) bool {
 	return p.Kind == "session" || p.Scope == store.ScopeAdmin
 }
 
-// ownsToken dice si p puede ver y revocar t: un administrador, todos; los
-// demás, los que crearon.
+// ownsToken dice si p puede ver y revocar t: un administrador, los que no
+// ven más proyectos que él (con sesión, todos); los demás, los que crearon.
+// Un token limitado a unos proyectos no ve así los de otros proyectos ni los
+// que ven todos.
 func ownsToken(p Principal, t store.Token) bool {
 	if p.Scope == store.ScopeAdmin {
-		return true
+		return projectsWithin(t.Projects, p.Projects)
 	}
 	return p.Kind == "session" && t.CreatedBy != nil && *t.CreatedBy == p.Name
+}
+
+// projectsWithin dice si los proyectos have (nil, todos) caben en limit
+// (nil, sin límite).
+func projectsWithin(have, limit []int64) bool {
+	if limit == nil {
+		return true
+	}
+	if have == nil {
+		return false
+	}
+	for _, id := range have {
+		if !slices.Contains(limit, id) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *handlers) tokens(w http.ResponseWriter, r *http.Request) {

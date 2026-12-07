@@ -226,12 +226,14 @@ func (s *Store) SetRole(ctx context.Context, login, role string) (string, error)
 	return got, nil
 }
 
-// promoteIfFirst hace administradora a login si es la única persona: en una
-// instalación nueva, la primera que entra.
+// promoteIfFirst hace administradora a login si no hay ninguna: en una
+// instalación nueva, la primera que entra. Se mira si hay administradores y
+// no si hay más personas: si las dos primeras entran a la vez, cada una ve a
+// la otra, y así al menos una (o las dos) queda como administradora.
 func promoteIfFirst(ctx context.Context, q Querier, login string) error {
 	_, err := q.Exec(ctx, `
 		UPDATE people SET role = 'admin'
-		WHERE login = $1 AND NOT EXISTS (SELECT 1 FROM people WHERE login <> $1)`, login)
+		WHERE login = $1 AND NOT EXISTS (SELECT 1 FROM people WHERE role = 'admin')`, login)
 	if err != nil {
 		return fmt.Errorf("first admin: %w", err)
 	}

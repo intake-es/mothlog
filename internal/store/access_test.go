@@ -56,6 +56,28 @@ func TestFirstPersonIsAdmin(t *testing.T) {
 	}
 }
 
+// Las dos primeras personas entran a la vez: la otra ya está guardada, como
+// miembro, cuando se decide el rol de ana. Aun así ana queda como
+// administradora, porque no hay ninguna; la siguiente ya es miembro.
+func TestFirstAdminWhenTwoSignInAtOnce(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, err := s.pool.Exec(ctx, `INSERT INTO people (login, name, provider, subject) VALUES ('luis', 'Luis', 'oidc', 'sub-luis')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveIdentity(ctx, Person{Login: "ana", Provider: LoginGitHub, Subject: "101"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveIdentity(ctx, Person{Login: "eva", Provider: LoginOIDC, Subject: "sub-eva"}); err != nil {
+		t.Fatal(err)
+	}
+	for login, want := range map[string]string{"ana": RoleAdmin, "luis": RoleMember, "eva": RoleMember} {
+		if got, err := s.PersonRole(ctx, login); err != nil || got != want {
+			t.Errorf("rol de %s = %q, %v; quiero %q", login, got, err, want)
+		}
+	}
+}
+
 // Una base sin nadie: la primera que entra por ensurePerson también es admin.
 func TestFirstPersonIsAdminWithoutSignIn(t *testing.T) {
 	s := testStore(t)

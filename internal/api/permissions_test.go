@@ -400,6 +400,56 @@ func TestManageTokens(t *testing.T) {
 	}
 }
 
+// Un token admin limitado a un proyecto solo ve y revoca los tokens de sus
+// proyectos: ni los de otros, ni los que ven todos.
+func TestManageTokensLimitedToProjects(t *testing.T) {
+	e := setupPerm(t)
+	ctx := context.Background()
+	mk := func(name string, projects []int64) int64 {
+		t.Helper()
+		tok, _, err := e.db.NewToken(ctx, store.TokenInput{Name: name, Scope: store.ScopeRead, Projects: projects})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok.ID
+	}
+	mk("solo-web", []int64{e.web.ID})
+	back := mk("solo-backend", []int64{e.back.ID})
+	both := mk("web-y-backend", []int64{e.web.ID, e.back.ID})
+	all := mk("todos", nil)
+	limited := e.token(t, store.TokenInput{Name: "admin-web", Scope: store.ScopeAdmin, Projects: []int64{e.web.ID}})
+
+	code, b := e.as(t, limited, http.MethodGet, "/api/0/tokens/", "")
+	var page struct {
+		Data []store.Token `json:"data"`
+	}
+	if err := json.Unmarshal(b, &page); err != nil || code != http.StatusOK {
+		t.Fatalf("lista = %d %s", code, b)
+	}
+	var names []string
+	for _, tok := range page.Data {
+		names = append(names, tok.Name)
+		for _, id := range tok.Projects {
+			if id != e.web.ID {
+				t.Errorf("%s deja ver el proyecto %d", tok.Name, id)
+			}
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"admin-web", "solo-web"}) {
+		t.Errorf("el token limitado ve %v", names)
+	}
+	for _, id := range []int64{back, both, all} {
+		if code, b := e.as(t, limited, http.MethodDelete, "/api/0/tokens/"+itoa(id)+"/", ""); code != http.StatusNotFound {
+			t.Errorf("revoca el token %d = %d %s", id, code, b)
+		}
+	}
+	// Con sesión, una administradora sigue viéndolos y revocándolos todos.
+	if code, b := e.as(t, "ana", http.MethodDelete, "/api/0/tokens/"+itoa(all)+"/", ""); code != http.StatusNoContent {
+		t.Errorf("administradora revoca = %d %s", code, b)
+	}
+}
+
 // Roles por la API: no se puede quitar al último administrador, y revocar a
 // una persona revoca sus tokens.
 func TestPeopleAPI(t *testing.T) {
