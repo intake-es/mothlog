@@ -170,12 +170,12 @@ describe('History', () => {
       },
     ]);
     expect(lines(fixture.nativeElement)[0]).toMatch(
-      /^Mothlog no encontró en Linear la issue ERR-1: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica hace 5 min/,
+      /^Mothlog no encontró en Linear la issue ERR-1 al llegar un cambio de allí: se había borrado o la clave de la API no veía su equipo, así que ese cambio no se aplicó hace 5 min/,
     );
     lang.set('en');
     fixture.detectChanges();
     expect(lines(fixture.nativeElement)[0]).toMatch(
-      /^Mothlog couldn’t find the Linear issue ERR-1: it was deleted or the API key can’t see its team/,
+      /^Mothlog couldn’t find the Linear issue ERR-1 when a change came from there: it had been deleted or the API key couldn’t see its team, so that change wasn’t applied/,
     );
   });
 

@@ -414,8 +414,8 @@ func writeHistory(b *strings.Builder, h []store.HistoryEntry, keep int, st style
 					ref = e.Link.ExternalID
 				}
 			}
-			fmt.Fprintf(b, tr("- %s, Mothlog couldn't find the Linear issue %s: it was deleted or the API key can't see its team, so changes made there aren't applied\n",
-				"- %s, Mothlog no encontró en Linear la issue %s: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica\n"), ts(e.At), st.text(ref))
+			fmt.Fprintf(b, tr("- %s, Mothlog couldn't find the Linear issue %s when a change came from there: it had been deleted or the API key couldn't see its team, so that change wasn't applied\n",
+				"- %s, Mothlog no encontró en Linear la issue %s al llegar un cambio de allí: se había borrado o la clave de la API no veía su equipo, así que ese cambio no se aplicó\n"), ts(e.At), st.text(ref))
 		default:
 			fmt.Fprintf(b, "- %s, %s %s: %s → %s", ts(e.At), actor(e.Author, st), source, e.From, e.To)
 			if e.Release != nil {

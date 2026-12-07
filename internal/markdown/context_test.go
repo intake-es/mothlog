@@ -96,7 +96,7 @@ func TestContextHistory(t *testing.T) {
 			"- 2026-11-22T10:00:00.000Z, ana commented:\n  > # Causa\n  >\n  > - una\n",
 			"- 2026-11-22T10:00:00.000Z, agente (token) from the MCP: open → resolved_next (release web@1.3.0)\n  > Arreglado\n",
 			"- 2026-11-22T10:00:00.000Z, Mothlog when an event came in: resolved → open (release web@1.3.0)\n",
-			"- 2026-11-22T10:00:00.000Z, Mothlog couldn't find the Linear issue ERR-7: it was deleted or the API key can't see its team, so changes made there aren't applied\n",
+			"- 2026-11-22T10:00:00.000Z, Mothlog couldn't find the Linear issue ERR-7 when a change came from there: it had been deleted or the API key couldn't see its team, so that change wasn't applied\n",
 			"It becomes resolved when a release later than web@1.2.0 is deployed",
 		},
 		lang.ES: {
@@ -104,7 +104,7 @@ func TestContextHistory(t *testing.T) {
 			"- 2026-11-22T10:00:00.000Z, ana comentó:\n  > # Causa\n  >\n  > - una\n",
 			"- 2026-11-22T10:00:00.000Z, agente (token) desde el MCP: open → resolved_next (release web@1.3.0)\n  > Arreglado\n",
 			"- 2026-11-22T10:00:00.000Z, Mothlog al llegar un evento: resolved → open (release web@1.3.0)\n",
-			"- 2026-11-22T10:00:00.000Z, Mothlog no encontró en Linear la issue ERR-7: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica\n",
+			"- 2026-11-22T10:00:00.000Z, Mothlog no encontró en Linear la issue ERR-7 al llegar un cambio de allí: se había borrado o la clave de la API no veía su equipo, así que ese cambio no se aplicó\n",
 			"Pasa a resuelto al desplegarse una release posterior a web@1.2.0",
 		},
 	} {

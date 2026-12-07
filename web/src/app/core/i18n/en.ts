@@ -826,7 +826,7 @@ export const en: Record<Key, string> = {
   'linear.created': 'Issue {identifier} created in Linear',
   'history.linkCreated': 'created the Linear issue',
   'history.linkMissing':
-    'couldn’t find the Linear issue {issue}: it was deleted or the API key can’t see its team, so changes made there aren’t applied',
+    'couldn’t find the Linear issue {issue} when a change came from there: it had been deleted or the API key couldn’t see its team, so that change wasn’t applied',
   // Apps connected to the MCP with OAuth and their consent screen.
   'title.authorize': 'Grant access · Mothlog',
   'title.apps': 'Connected apps · Mothlog',

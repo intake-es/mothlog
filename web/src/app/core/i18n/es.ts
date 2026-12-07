@@ -824,7 +824,7 @@ export const es = {
   'linear.created': 'Issue {identifier} creada en Linear',
   'history.linkCreated': 'creó en Linear la issue',
   'history.linkMissing':
-    'no encontró en Linear la issue {issue}: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica',
+    'no encontró en Linear la issue {issue} al llegar un cambio de allí: se había borrado o la clave de la API no veía su equipo, así que ese cambio no se aplicó',
   // Aplicaciones conectadas al MCP con OAuth y su pantalla de consentimiento.
   'title.authorize': 'Dar acceso · Mothlog',
   'title.apps': 'Aplicaciones conectadas · Mothlog',
