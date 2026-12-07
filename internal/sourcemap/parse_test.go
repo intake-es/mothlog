@@ -20,7 +20,7 @@ func TestCleanSource(t *testing.T) {
 
 func TestParseAndLookup(t *testing.T) {
 	// Línea 1: col 0 -> a.ts 0:0, col 10 -> a.ts 2:4, col 20 sin original.
-	// Línea 2: col 5 -> b.ts 0:0 (los índices relativos siguen de la línea anterior).
+	// Línea 2: col 5 -> b.ts 0:0 con el nombre n (los índices relativos siguen de la línea anterior).
 	m, err := Parse([]byte(`{"version":3,"sources":["a.ts","b.ts"],"sourcesContent":["x\ny\n  z\r\n"],"names":["n"],"mappings":"AAAA,UAEI,U;KCFJA"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -30,13 +30,13 @@ func TestParseAndLookup(t *testing.T) {
 		want      Original
 		ok        bool
 	}{
-		{0, 0, Original{"a.ts", 0, 0}, true},
-		{0, 9, Original{"a.ts", 0, 0}, true},
-		{0, 10, Original{"a.ts", 2, 4}, true},
-		{0, 15, Original{"a.ts", 2, 4}, true},
+		{0, 0, Original{Source: "a.ts"}, true},
+		{0, 9, Original{Source: "a.ts"}, true},
+		{0, 10, Original{Source: "a.ts", Line: 2, Column: 4}, true},
+		{0, 15, Original{Source: "a.ts", Line: 2, Column: 4}, true},
 		{0, 20, Original{}, false},
 		{1, 4, Original{}, false},
-		{1, 5, Original{"b.ts", 0, 0}, true},
+		{1, 5, Original{Source: "b.ts", Name: "n"}, true},
 		{2, 0, Original{}, false},
 	} {
 		got, ok := m.Lookup(tc.line, tc.col)
@@ -49,6 +49,21 @@ func TestParseAndLookup(t *testing.T) {
 	}
 	if lines := m.SourceLines("b.ts"); lines != nil {
 		t.Errorf("b.ts no tiene contenido: %q", lines)
+	}
+}
+
+// Un nombre que no está en names deja el segmento sin nombre, no el mapa sin leer.
+func TestParseNameOutOfRange(t *testing.T) {
+	// AAAAC: nombre 1, y names solo tiene uno; AAAAD: nombre 0 (1 - 1).
+	m, err := Parse([]byte(`{"version":3,"sources":["a.ts"],"names":["n"],"mappings":"AAAAC,CAAAD"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.Lookup(0, 0); !ok || got.Name != "" {
+		t.Errorf("Lookup(0, 0) = %+v %v; quiero sin nombre", got, ok)
+	}
+	if got, ok := m.Lookup(0, 1); !ok || got.Name != "n" {
+		t.Errorf("Lookup(0, 1) = %+v %v; quiero el nombre n", got, ok)
 	}
 }
 

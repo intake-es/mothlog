@@ -238,3 +238,100 @@ func TestRateLimiter(t *testing.T) {
 		t.Fatal("nueva ventana")
 	}
 }
+
+func TestUnhashedLocation(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://app.example.com/main-3TO43VUM.js":               "https://app.example.com/main.js",
+		"https://app.example.com/chunk-Z554BZQ6.js?v=3":          "https://app.example.com/chunk.js",
+		"https://app.example.com/assets/index-D-a1Bc_9.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/Pedidos-CKgdqTVn.js":     "https://app.example.com/assets/Pedidos.js",
+		"https://app.example.com/static/js/main.3f2a1b9c.js":     "https://app.example.com/static/js/main.js",
+		"https://app.example.com/js/app.3f2a1b9c4d5e6f708192.js": "https://app.example.com/js/app.js",
+		"https://app.example.com/js/287.3f2a1b9c.chunk.js":       "https://app.example.com/js/287.chunk.js",
+		"https://app.example.com/polyfills-RX4V27LG.mjs":         "https://app.example.com/polyfills.mjs",
+		"https://app.example.com/main.min.js":                    "https://app.example.com/main.min.js",
+		"https://app.example.com/my-component.js":                "https://app.example.com/my-component.js",
+		"https://app.example.com/vendor-react.js":                "https://app.example.com/vendor-react.js",
+		"https://app.example.com/app-Dashboard.js":               "https://app.example.com/app-Dashboard.js",
+		"https://app.example.com/user-Settings.js":               "https://app.example.com/user-Settings.js",
+		"https://app.example.com/grid-DataGrid.js":               "https://app.example.com/grid-DataGrid.js",
+		"/srv/app/auth-middlewareV2.js":                          "/srv/app/auth-middlewareV2.js",
+		"/srv/app/lib/user-profile.js":                           "/srv/app/lib/user-profile.js",
+		"/srv/app/lib/api-v2.handler.js":                         "/srv/app/lib/api-v2.handler.js",
+		"https://app.example.com/assets/chunk-Kdjwmqzb.js":       "https://app.example.com/assets/chunk.js",
+		"https://app.example.com/assets/index-Xvqtrzpl.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/index-xkcdQrst.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/Checkout-Carousel.js":    "https://app.example.com/assets/Checkout-Carousel.js",
+		"https://app.example.com/lib-HtmlView.js":                "https://app.example.com/lib-HtmlView.js",
+		"https://app.example.com/lib-HttpUtil.js":                "https://app.example.com/lib-HttpUtil.js",
+		"https://app.example.com/lib-SvgIcons.js":                "https://app.example.com/lib-SvgIcons.js",
+		"https://app.example.com/lib-CssModal.js":                "https://app.example.com/lib-CssModal.js",
+		"https://app.example.com/lib-BtnGroup.js":                "https://app.example.com/lib-BtnGroup.js",
+		"https://app.example.com/lib-NavPanel.js":                "https://app.example.com/lib-NavPanel.js",
+		"https://app.example.com/lib-htmlView.js":                "https://app.example.com/lib-htmlView.js",
+		"https://app.example.com/assets/index-HtmlVwxz.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/index-XkcdBqWe.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/index-QwPlrtsz.js":       "https://app.example.com/assets/index.js",
+		// Límite conocido: un hash de Rollup con forma de palabra se queda.
+		"https://app.example.com/assets/index-Bxyzqwae.js": "https://app.example.com/assets/index-Bxyzqwae.js",
+		"https://app.example.com/assets/index-BxYzqWaE.js": "https://app.example.com/assets/index.js",
+		"https://app.example.com/report-1a2b3c4d5e.js":     "https://app.example.com/report.js",
+		"/srv/app/handlers/pedidos_2024.py":                "/srv/app/handlers/pedidos_2024.py",
+		"<anonymous>":                                      "<anonymous>",
+	} {
+		if got := unhashedLocation(event.Frame{Filename: in}); got != want {
+			t.Errorf("unhashedLocation(%q) = %q, quiero %q", in, got, want)
+		}
+	}
+	if got := unhashedLocation(event.Frame{Module: "app.pedidos_v2", Filename: "main-3TO43VUM.js"}); got != "app.pedidos_v2" {
+		t.Errorf("con módulo = %q", got)
+	}
+}
+
+func TestGroupVersion2(t *testing.T) {
+	// Una excepción sin fotogramas: la 1 solo mira el tipo, la 2 también el mensaje normalizado.
+	frameless := func(msg string) *event.Event {
+		return &event.Event{Exceptions: []event.Exception{{Type: "TimeoutError", Value: msg}}}
+	}
+	a, b, c := Group(frameless("timed out after 30s")), Group(frameless("timed out after 45s")), Group(frameless("connection refused"))
+	if a.Fingerprint != b.Fingerprint {
+		t.Error("el mismo mensaje con otro número abre otro issue")
+	}
+	if a.Fingerprint == c.Fingerprint {
+		t.Error("dos mensajes distintos sin fotogramas van al mismo issue")
+	}
+	if a.Version != GroupingVersion || len(a.Previous) != 1 || a.Previous[0] != c.Previous[0] {
+		t.Errorf("versión %d, anteriores %v y %v; quiero una, la misma para los dos", a.Version, a.Previous, c.Previous)
+	}
+	if v1 := groupWith(frameless("x"), 1); v1.Version != 1 || len(v1.Previous) != 0 {
+		t.Errorf("la versión 1 no tiene anteriores: %+v", v1)
+	}
+
+	// Un fotograma traducido agrupa por el fichero original y la función original.
+	mapped := func(bundle, fn, name string) *event.Event {
+		return &event.Event{Exceptions: []event.Exception{{Type: "TypeError", Frames: []event.Frame{{
+			Filename: "src/carrito.ts", Function: fn, OriginalFunction: name, Line: 7, InApp: ptr(true),
+			Minified: &event.Position{Filename: "https://app.example.com/" + bundle, Line: 1, Column: 383},
+		}}}}}
+	}
+	if Group(mapped("chunk-Z554BZQ6.js", "a", "contarUnidades")).Fingerprint != Group(mapped("chunk-K7Q2M4XD.js", "n", "contarUnidades")).Fingerprint {
+		t.Error("el mismo fotograma traducido en dos builds abre dos issues")
+	}
+	if Group(mapped("chunk-Z554BZQ6.js", "a", "")).Fingerprint != Group(mapped("chunk-K7Q2M4XD.js", "n", "")).Fingerprint {
+		t.Error("sin nombre en el mapa, el nombre minificado no debe contar")
+	}
+	if Group(mapped("c.js", "a", "contarUnidades")).Fingerprint == Group(mapped("c.js", "a", "pintarResumen")).Fingerprint {
+		t.Error("dos nombres originales distintos van al mismo issue")
+	}
+
+	// Lo que la 2 no cambia da la misma huella: el issue se encuentra a la primera.
+	for name, ev := range map[string]*event.Event{
+		"mensaje":       {Message: "pago rechazado 42"},
+		"con módulos":   excEvent(20),
+		"personalizada": {Fingerprint: []string{"pagos"}, Exceptions: []event.Exception{{Type: "X", Value: "y"}}},
+	} {
+		if g := Group(ev); g.Fingerprint != groupWith(ev, 1).Fingerprint || len(g.Previous) != 0 {
+			t.Errorf("%s: la 2 cambia la huella (%v)", name, g.Previous)
+		}
+	}
+}

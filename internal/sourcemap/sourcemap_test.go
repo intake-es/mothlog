@@ -344,6 +344,19 @@ func TestEnrichWeb(t *testing.T) {
 	if top.Function != "a" {
 		t.Errorf("función = %q; debe quedar la del SDK", top.Function)
 	}
+	// La función original sale del token donde la llama el fotograma anterior.
+	if top.OriginalFunction != "contarUnidades" {
+		t.Errorf("función original = %q, quiero contarUnidades", top.OriginalFunction)
+	}
+	// Al primero de chunk lo llama main, que no tiene mapa: sin función original.
+	for _, f := range frames {
+		if f.Minified != nil {
+			if f.OriginalFunction != "" {
+				t.Errorf("%s:%d lo llama un fotograma sin traducir y tiene función original %q", f.Filename, f.Line, f.OriginalFunction)
+			}
+			break
+		}
+	}
 	want := &event.Position{Filename: "https://app.example.com/" + chunkJS, Line: 1, Column: 383}
 	if !reflect.DeepEqual(top.Minified, want) {
 		t.Errorf("minified = %+v", top.Minified)

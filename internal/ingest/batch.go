@@ -323,7 +323,14 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 		}
 		res := Result{ProjectID: it.projectID}
 		ik := issueKey{it.projectID, it.g.Fingerprint}
-		is := issues[ik]
+		// Como findIssue: la huella actual y, si no hay issue, las de las
+		// versiones anteriores.
+		var is *batchIssue
+		for _, fp := range it.g.Fingerprints() {
+			if is = issues[issueKey{it.projectID, fp}]; is != nil {
+				break
+			}
+		}
 		if is == nil {
 			id, err := createIssue(ctx, tx, it, hour)
 			if err != nil {
@@ -485,9 +492,11 @@ func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bo
 	)
 	for _, it := range items {
 		evProjects, evIDs = append(evProjects, it.projectID), append(evIDs, it.ev.ID)
-		if k := (issueKey{it.projectID, it.g.Fingerprint}); !issueKeys[k] {
-			issueKeys[k] = true
-			isProjects, fps = append(isProjects, k.projectID), append(fps, k.fingerprint)
+		for _, fp := range it.g.Fingerprints() {
+			if k := (issueKey{it.projectID, fp}); !issueKeys[k] {
+				issueKeys[k] = true
+				isProjects, fps = append(isProjects, k.projectID), append(fps, k.fingerprint)
+			}
 		}
 		if k := (releaseKey{it.projectID, it.ev.Release}); k.version != "" && !releaseKeys[k] {
 			releaseKeys[k] = true
@@ -553,11 +562,11 @@ func createIssue(ctx context.Context, tx db.Tx, it *pending, hour time.Time) (in
 	g, ev := it.g, it.ev
 	err := tx.QueryRow(ctx, `
 		INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, first_seen, last_seen, event_count,
-			stored_hour, stored_in_hour, last_stored_at, first_release)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10)
+			stored_hour, stored_in_hour, last_stored_at, first_release, grouping_version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10, $11)
 		ON CONFLICT (project_id, fingerprint) DO NOTHING
 		RETURNING id`,
-		it.projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, it.now, nullable(ev.Release)).Scan(&id)
+		it.projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, it.now, nullable(ev.Release), g.Version).Scan(&id)
 	if errors.Is(err, db.ErrNoRows) {
 		return 0, nil
 	}

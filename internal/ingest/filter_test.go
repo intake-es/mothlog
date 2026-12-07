@@ -277,10 +277,12 @@ func TestSamplingNeverLosesANewIssue(t *testing.T) {
 				e.sendOK(t, f, f.withEventID(t, newHexID()))
 			}
 		}
-		// Las dos tareas son el mismo issue.
+		// Las dos tareas son el mismo issue, y también web-cli-upload-1 y
+		// web-cli-inject-1: el mismo error del mismo proyecto en dos builds
+		// (main-L4E5YTBB.js y main-V7FHULKG.js), que la agrupación 2 junta.
 		is := e.issues(t)
-		if len(is) != len(names)-1 {
-			t.Fatalf("muestreo %v: %d issues, quiero %d", rate, len(is), len(names)-1)
+		if len(is) != len(names)-2 {
+			t.Fatalf("muestreo %v: %d issues, quiero %d", rate, len(is), len(names)-2)
 		}
 		var sampled int64
 		for _, i := range is {
