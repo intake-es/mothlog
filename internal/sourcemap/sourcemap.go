@@ -178,6 +178,7 @@ func (s *Service) enrichFrame(ctx context.Context, projectID int64, ev *event.Ev
 	f.Minified = &event.Position{Filename: minified, Line: f.Line, Column: f.Column}
 	f.Filename = orig.Source
 	f.AbsPath = orig.Source
+	f.MappedName = orig.Name
 	f.Line = orig.Line + 1
 	f.Column = orig.Column + 1
 	inApp := !strings.HasPrefix(orig.Source, "node_modules/") && !strings.Contains(orig.Source, "/node_modules/")

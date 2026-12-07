@@ -12,6 +12,8 @@ import (
 // Formato: https://tc39.es/ecma426/
 type Map struct {
 	sources []string
+	// names son los nombres originales a los que apuntan los segmentos.
+	names []string
 	// contents son las líneas de cada original, partidas al parsear; nil si
 	// el mapa no trae su sourcesContent.
 	contents [][]string
@@ -25,12 +27,14 @@ type segment struct {
 	src     int32 // -1 si el segmento no apunta a ningún original
 	srcLine int32
 	srcCol  int32
+	name    int32 // -1 si el segmento no trae nombre
 }
 
 type rawMap struct {
 	Version        *int             `json:"version"`
 	SourceRoot     string           `json:"sourceRoot"`
 	Sources        []*string        `json:"sources"`
+	Names          []*string        `json:"names"`
 	SourcesContent []*string        `json:"sourcesContent"`
 	Mappings       *string          `json:"mappings"`
 	Sections       *json.RawMessage `json:"sections"`
@@ -53,12 +57,18 @@ func Parse(b []byte) (*Map, error) {
 	}
 	m := &Map{
 		sources:  make([]string, len(r.Sources)),
+		names:    make([]string, len(r.Names)),
 		contents: make([][]string, len(r.Sources)),
 		index:    make(map[string]int, len(r.Sources)),
 		// El texto de las fuentes y su contenido sale del JSON, que no se
 		// retiene; cada fuente cuesta además su cadena, su slice de líneas y
 		// su entrada en el índice.
 		size: int64(len(b)) + int64(len(r.Sources))*(16+24+64),
+	}
+	for i, n := range r.Names {
+		if n != nil {
+			m.names[i] = *n
+		}
 	}
 	for i, s := range r.Sources {
 		if s != nil {
@@ -76,23 +86,25 @@ func Parse(b []byte) (*Map, error) {
 			m.size += int64(len(lines)) * 16
 		}
 	}
-	lines, err := decodeMappings(*r.Mappings, len(m.sources))
+	lines, err := decodeMappings(*r.Mappings, len(m.sources), len(m.names))
 	if err != nil {
 		return nil, err
 	}
 	m.lines = lines
 	m.size += int64(cap(lines)) * 24
 	for _, l := range lines {
-		m.size += int64(cap(l)) * 16
+		m.size += int64(cap(l)) * 20
 	}
 	return m, nil
 }
 
 // Original es la posición en el código fuente, con línea y columna en base 0.
+// Name es el nombre original que el mapa da a esa posición, vacío si no trae.
 type Original struct {
 	Source string
 	Line   int
 	Column int
+	Name   string
 }
 
 // Lookup traduce una posición del fichero generado (línea y columna en base 0).
@@ -109,7 +121,11 @@ func (m *Map) Lookup(line, col int) (Original, bool) {
 		return Original{}, false
 	}
 	s := segs[i]
-	return Original{Source: m.sources[s.src], Line: int(s.srcLine), Column: int(s.srcCol)}, true
+	o := Original{Source: m.sources[s.src], Line: int(s.srcLine), Column: int(s.srcCol)}
+	if s.name >= 0 {
+		o.Name = m.names[s.name]
+	}
+	return o, true
 }
 
 // SourceLines devuelve las líneas del original si el mapa trae su contenido.
@@ -155,14 +171,15 @@ var base64Value = func() (t [256]int8) {
 
 // decodeMappings devuelve los segmentos de cada línea generada, ordenados por
 // columna.
-func decodeMappings(s string, nSources int) ([][]segment, error) {
+// Un nombre fuera de la lista no invalida el mapa: el segmento se queda sin nombre.
+func decodeMappings(s string, nSources, nNames int) ([][]segment, error) {
 	var (
-		lines                [][]segment
-		cur                  []segment
-		src, srcLine, srcCol int64
-		genCol               int64
-		fields               [5]int64
-		nf                   int
+		lines                      [][]segment
+		cur                        []segment
+		src, srcLine, srcCol, name int64
+		genCol                     int64
+		fields                     [5]int64
+		nf                         int
 	)
 	flushSegment := func() error {
 		switch nf {
@@ -173,7 +190,7 @@ func decodeMappings(s string, nSources int) ([][]segment, error) {
 			return fmt.Errorf("mappings: segment with %d fields on line %d", nf, len(lines)+1)
 		}
 		genCol += fields[0]
-		seg := segment{genCol: int32(genCol), src: -1}
+		seg := segment{genCol: int32(genCol), src: -1, name: -1}
 		if nf >= 4 {
 			src += fields[1]
 			srcLine += fields[2]
@@ -185,6 +202,12 @@ func decodeMappings(s string, nSources int) ([][]segment, error) {
 				return fmt.Errorf("mappings: invalid original position on line %d", len(lines)+1)
 			}
 			seg.src, seg.srcLine, seg.srcCol = int32(src), int32(srcLine), int32(srcCol)
+		}
+		if nf == 5 {
+			name += fields[4]
+			if name >= 0 && name < int64(nNames) {
+				seg.name = int32(name)
+			}
 		}
 		if genCol < 0 || genCol > 1<<30 {
 			return fmt.Errorf("mappings: invalid column on line %d", len(lines)+1)

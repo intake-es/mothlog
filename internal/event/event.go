@@ -77,6 +77,10 @@ type Frame struct {
 	PostContext []string `json:"post_context,omitempty"`
 	// Minified es la posición en el JS minificado cuando un source map la tradujo.
 	Minified *Position `json:"minified,omitempty"`
+	// MappedName es el nombre original que el source map da a la posición del
+	// fotograma, si lo trae. Agrupa en lugar de Function, que sigue siendo el
+	// nombre minificado y cambia de un build a otro.
+	MappedName string `json:"mapped_name,omitempty"`
 }
 
 type Position struct {

@@ -218,7 +218,7 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 			return res, err
 		}
 	}
-	found, err := lockIssue(ctx, tx, projectID, g.Fingerprint)
+	found, err := findIssue(ctx, tx, projectID, g)
 	if err != nil {
 		return res, err
 	}
@@ -227,11 +227,11 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 		// espera a que acabe y no inserta; entonces se trata como uno que ya existía.
 		err := tx.QueryRow(ctx, `
 			INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, first_seen, last_seen, event_count,
-				stored_hour, stored_in_hour, last_stored_at, first_release)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10)
+				stored_hour, stored_in_hour, last_stored_at, first_release, grouping_version)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10, $11)
 			ON CONFLICT (project_id, fingerprint) DO NOTHING
 			RETURNING id`,
-			projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, now, nullable(ev.Release)).Scan(&res.IssueID)
+			projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, now, nullable(ev.Release), g.Version).Scan(&res.IssueID)
 		switch {
 		case err == nil:
 			res.Outcome = New
@@ -336,6 +336,20 @@ type lockedIssue struct {
 	storedHour   *time.Time
 	storedInHour int
 	lastStoredAt *time.Time
+}
+
+// findIssue bloquea el issue del evento: el de su huella con la versión
+// actual de la agrupación o, si no hay, el de la primera versión anterior que
+// tenga uno. Así los issues abiertos con una versión vieja siguen recibiendo
+// sus eventos.
+func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*lockedIssue, error) {
+	for _, fp := range g.Fingerprints() {
+		found, err := lockIssue(ctx, tx, projectID, fp)
+		if found != nil || err != nil {
+			return found, err
+		}
+	}
+	return nil, nil
 }
 
 func lockIssue(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {

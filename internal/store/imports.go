@@ -252,10 +252,12 @@ type ImportedIssue struct {
 	// Fingerprint es la huella que le daría la ingesta a su último evento;
 	// vacía si no se puede sacar.
 	Fingerprint string `json:"-"`
-	Title       string `json:"title"`
-	Culprit     string `json:"culprit"`
-	Type        string `json:"type"`
-	Level       string `json:"level"`
+	// GroupingVersion es la versión de la agrupación que dio Fingerprint.
+	GroupingVersion int    `json:"-"`
+	Title           string `json:"title"`
+	Culprit         string `json:"culprit"`
+	Type            string `json:"type"`
+	Level           string `json:"level"`
 	// Status es open, resolved, resolved_next o silenced. FixedIn es la
 	// release en la que se resolvió y ResolvedIn, con resolved_next, la del
 	// último evento.
@@ -375,6 +377,16 @@ func (s *Store) ImportIssue(ctx context.Context, o Origin, projectID int64, in I
 	return res, err
 }
 
+// groupingVersion es la versión de agrupación de un issue importado con la
+// huella fp: la de la ingesta si fp es la suya y, si no, 1, como los demás
+// issues anteriores a las versiones.
+func groupingVersion(in ImportedIssue, fp string) int {
+	if fp == in.Fingerprint && in.GroupingVersion > 0 {
+		return in.GroupingVersion
+	}
+	return 1
+}
+
 func createImportedIssue(ctx context.Context, tx db.Tx, o Origin, projectID int64, in ImportedIssue, fp string,
 	dry bool, res *ImportIssueResult) error {
 	res.Action = ImportCreated
@@ -383,12 +395,12 @@ func createImportedIssue(ctx context.Context, tx db.Tx, o Origin, projectID int6
 	}
 	err := tx.QueryRow(ctx, `
 		INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, status, fixed_in_release,
-			resolved_in_release, resolved_at, first_seen, last_seen, event_count, user_count, first_release)
+			resolved_in_release, resolved_at, first_seen, last_seen, event_count, user_count, first_release, grouping_version)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $7 IN ('resolved', 'resolved_next') THEN `+tx.Dialect().Typed("$11", "timestamptz")+` END,
-			$10, $11, $12, $13, $14)
+			$10, $11, $12, $13, $14, $15)
 		RETURNING id`,
 		projectID, fp, in.Title, in.Culprit, in.Type, in.Level, in.Status, nullIfEmpty(in.FixedIn), nullIfEmpty(in.ResolvedIn),
-		in.FirstSeen, in.LastSeen, in.Count, in.UserCount, nullIfEmpty(in.FirstRelease)).Scan(&res.ID)
+		in.FirstSeen, in.LastSeen, in.Count, in.UserCount, nullIfEmpty(in.FirstRelease), groupingVersion(in, fp)).Scan(&res.ID)
 	if err != nil {
 		return fmt.Errorf("create issue: %w", err)
 	}
@@ -454,13 +466,14 @@ func updateImportedIssue(ctx context.Context, tx db.Tx, o Origin, in, old Import
 		UPDATE issues SET fingerprint = $2, title = $3, culprit = $4, type = $5, level = $6, status = $7,
 			fixed_in_release = $8, resolved_in_release = $9, event_count = $10, user_count = $11,
 			first_seen = $12, last_seen = $13, first_release = $14,
+			grouping_version = CASE WHEN fingerprint = $2 THEN grouping_version ELSE $15 END,
 			resolved_at = CASE
 				WHEN $7 NOT IN ('resolved', 'resolved_next') THEN NULL
 				WHEN status IN ('resolved', 'resolved_next') THEN COALESCE(resolved_at, now())
 				ELSE now() END
 		WHERE id = $1`, res.ID, next.fingerprint, next.title, next.culprit, next.typ, next.level, next.status,
 		nullIfEmpty(next.fixedIn), nullIfEmpty(next.resolvedIn), next.count, next.users, next.firstSeen, next.lastSeen,
-		nullIfEmpty(next.firstRelease))
+		nullIfEmpty(next.firstRelease), groupingVersion(in, next.fingerprint))
 	if err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
