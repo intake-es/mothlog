@@ -51,7 +51,7 @@ Los casos de cada app son los mismos: un error sin capturar en una petición; un
 - `sdk`: el `sdk.name` de los eventos, o su prefijo (`sentry.ruby` vale para `sentry.ruby.rails`).
 - `release` y `environment`: los de todos los eventos. La release tiene que existir, con todos los issues como nuevos y todos los eventos.
 - `sessions`: las sesiones que cuenta la release; sin él, no se miran.
-- `issues`: todos los issues del proyecto, cada uno con un evento, buscados por título. `in_app` son los fotogramas `in_app` de la excepción lanzada, del más externo al que falló, como `fichero in función` (`[]` si no hay excepción); los demás tienen que traer `in_app` falso. Con `user`, el evento trae esos campos y el issue cuenta un usuario; sin él, ninguno. Las `tags` tienen que estar en el evento y en las etiquetas del issue, y no en los eventos de los otros issues.
+- `issues`: todos los issues del proyecto, cada uno con un evento, buscados por título. `in_app` son los fotogramas `in_app` de la excepción lanzada, del más externo al que falló, como `fichero in función` (`[]` si no hay excepción); los demás tienen que traer `in_app` falso. Con `user`, el evento trae esos campos y el issue cuenta un usuario; sin él, ninguno. Las `tags` tienen que estar en el evento y en las etiquetas del issue, y no en los eventos de los otros issues. Con `mechanism`, la excepción lanzada trae ese tipo de mecanismo y, con `handled`, ese valor; `breadcrumbs` son categorías que tienen que estar entre las del evento.
 
 ## ruby-rails
 

@@ -61,6 +61,7 @@ bundle add sentry-ruby sentry-rails
 Sentry.init do |config|
   config.dsn = "https://<key>@errors.example.com/3"
   config.release = "shop@1.4.0"
+  config.breadcrumbs_logger = [:active_support_logger]  # Rails's breadcrumbs
 end
 ```
 
@@ -68,7 +69,7 @@ The environment is Rails's (`RAILS_ENV`) unless you set `config.environment`. Te
 
 What works, as checked there:
 
-- An exception raised in a controller is sent by `sentry-rails` (mechanism `rails`, not handled), with its stack trace, the release, the environment and the request's breadcrumbs.
+- An exception raised in a controller is sent by `sentry-rails` (mechanism `rails`, not handled), with its stack trace, the release and the environment. With `breadcrumbs_logger` as above, it also brings the request's breadcrumbs from Rails (`start_processing.action_controller`, `process_action.action_controller`); without it, there are none.
 - `Sentry.capture_message("…", level: :warning)` is an issue with that title and level; its culprit is the controller and action (`PaymentsController#retry_charge`).
 - `Sentry.set_user(id: …, email: …, username: …)` and `Sentry.set_tags(…)` in a `before_action` stay with that request's event: the issue counts the user and its tags count each value. They don't leak into other requests.
 - Frames of your app's files under `app/` are `in_app` and those of gems aren't, so errors are grouped by your code.

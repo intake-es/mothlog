@@ -8,6 +8,9 @@
       "title": "ZeroDivisionError: divided by 0 (ZeroDivisionError)",
       "culprit": "Integer in /",
       "level": "error",
+      "mechanism": "rails",
+      "handled": false,
+      "breadcrumbs": ["start_processing.action_controller", "process_action.action_controller"],
       "in_app": [
         "app/controllers/orders_controller.rb in average",
         "app/models/order.rb in units_per_shipment",
@@ -24,6 +27,9 @@
       "title": "KeyError: key not found: \"enterprise\" (KeyError)",
       "culprit": "Hash in fetch",
       "level": "error",
+      "mechanism": "rails",
+      "handled": false,
+      "breadcrumbs": ["start_processing.action_controller", "process_action.action_controller"],
       "in_app": [
         "app/controllers/accounts_controller.rb in upgrade",
         "app/controllers/accounts_controller.rb in fetch"

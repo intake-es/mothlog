@@ -48,6 +48,12 @@ type IssueEsperado struct {
 	User map[string]string `json:"user,omitempty"`
 	// Tags son etiquetas que tienen que estar en el evento y en el issue; puede haber más.
 	Tags map[string]string `json:"tags,omitempty"`
+	// Mechanism es el tipo de mecanismo de la excepción lanzada y Handled, si
+	// se capturó a mano; sin Mechanism, no se miran.
+	Mechanism string `json:"mechanism,omitempty"`
+	Handled   *bool  `json:"handled,omitempty"`
+	// Breadcrumbs son categorías que tienen que estar entre las del evento.
+	Breadcrumbs []string `json:"breadcrumbs,omitempty"`
 }
 
 func leerEsperado(dir string) (Esperado, error) {
@@ -135,6 +141,10 @@ type eventoAPI struct {
 	Environment string                `json:"environment"`
 	SDK         struct{ Name string } `json:"sdk"`
 	Exceptions  []struct {
+		Mechanism *struct {
+			Type    string `json:"type"`
+			Handled *bool  `json:"handled"`
+		} `json:"mechanism"`
 		Frames []struct {
 			Filename string `json:"filename"`
 			Function string `json:"function"`
@@ -143,6 +153,8 @@ type eventoAPI struct {
 	} `json:"exceptions"`
 	Tags map[string]string `json:"tags"`
 	User map[string]string `json:"user"`
+	// Breadcrumbs va como lo mandó el SDK: una lista o {"values": [...]}.
+	Breadcrumbs json.RawMessage `json:"breadcrumbs"`
 }
 
 type tagsAPI struct {
@@ -232,6 +244,13 @@ func comprobar(ctx context.Context, c api, sdk string, esp Esperado) ([]string, 
 		r.igual("release", ev.Release, esp.Release)
 		r.igual("entorno", ev.Environment, esp.Environment)
 		comprobarInApp(r, ev, ie.InApp)
+		comprobarMecanismo(r, ev, ie)
+		if len(ie.Breadcrumbs) > 0 {
+			cats := categorias(ev.Breadcrumbs)
+			for _, c := range ie.Breadcrumbs {
+				r.cierto("breadcrumb "+c, slices.Contains(cats, c), fmt.Sprintf("categorías del evento: %q", cats))
+			}
+		}
 
 		for _, campo := range slices.Sorted(maps.Keys(ie.User)) {
 			r.igual("usuario "+campo, ev.User[campo], ie.User[campo])
@@ -309,6 +328,47 @@ func comprobarInApp(r *informe, ev eventoAPI, quiere []string) {
 	r.igual("fotogramas in_app", fmt.Sprintf("%q", tiene), fmt.Sprintf("%q", quiere))
 	r.cierto("fotogramas sin in_app", sinMarcar == 0,
 		fmt.Sprintf("%d de %d sin in_app", sinMarcar, len(exc.Frames)))
+}
+
+func comprobarMecanismo(r *informe, ev eventoAPI, ie IssueEsperado) {
+	if ie.Mechanism == "" {
+		return
+	}
+	if len(ev.Exceptions) == 0 || ev.Exceptions[len(ev.Exceptions)-1].Mechanism == nil {
+		r.cierto("mecanismo", false, "el evento no trae mecanismo")
+		return
+	}
+	m := ev.Exceptions[len(ev.Exceptions)-1].Mechanism
+	r.igual("mecanismo", m.Type, ie.Mechanism)
+	if ie.Handled != nil {
+		tiene := "sin handled"
+		if m.Handled != nil {
+			tiene = fmt.Sprint(*m.Handled)
+		}
+		r.igual("handled", tiene, *ie.Handled)
+	}
+}
+
+// categorias da las categorías de los breadcrumbs, sin repetir y en orden.
+func categorias(raw json.RawMessage) []string {
+	type miga struct {
+		Category string `json:"category"`
+	}
+	var lista []miga
+	if err := json.Unmarshal(raw, &lista); err != nil {
+		var obj struct {
+			Values []miga `json:"values"`
+		}
+		_ = json.Unmarshal(raw, &obj)
+		lista = obj.Values
+	}
+	out := []string{}
+	for _, m := range lista {
+		if m.Category != "" && !slices.Contains(out, m.Category) {
+			out = append(out, m.Category)
+		}
+	}
+	return out
 }
 
 func tieneTag(t tagsAPI, clave, valor string) bool {

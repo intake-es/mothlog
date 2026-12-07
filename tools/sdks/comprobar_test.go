@@ -59,9 +59,10 @@ func datosRails() apiFalsa {
 			"culprit": "Hash in fetch", "level": "error", "count": 1, "user_count": 1,
 			"latest_event": map[string]any{"event": map[string]any{
 				"release": "shop@1.4.0", "environment": "production", "sdk": map[string]any{"name": "sentry.ruby.rails"},
-				"exceptions": []map[string]any{{"frames": frames}},
-				"user":       map[string]any{"id": "42", "email": "ana@example.com"},
-				"tags":       map[string]any{"plan": "pro", "request_id": "x"},
+				"exceptions":  []map[string]any{{"frames": frames, "mechanism": map[string]any{"type": "rails", "handled": false}}},
+				"breadcrumbs": map[string]any{"values": []map[string]any{{"category": "start_processing.action_controller"}}},
+				"user":        map[string]any{"id": "42", "email": "ana@example.com"},
+				"tags":        map[string]any{"plan": "pro", "request_id": "x"},
 			}},
 		},
 		"/api/0/issues/3/tags/": map[string]any{"tags": []map[string]any{
@@ -89,9 +90,11 @@ func esperadoRails() Esperado {
 		Issues: []IssueEsperado{
 			{
 				Title: `KeyError: key not found: "enterprise" (KeyError)`, Culprit: "Hash in fetch", Level: "error",
-				InApp: []string{"app/controllers/accounts_controller.rb in upgrade", "app/controllers/accounts_controller.rb in fetch"},
-				User:  map[string]string{"id": "42", "email": "ana@example.com"},
-				Tags:  map[string]string{"plan": "pro"},
+				InApp:     []string{"app/controllers/accounts_controller.rb in upgrade", "app/controllers/accounts_controller.rb in fetch"},
+				User:      map[string]string{"id": "42", "email": "ana@example.com"},
+				Tags:      map[string]string{"plan": "pro"},
+				Mechanism: "rails", Handled: ptr(false),
+				Breadcrumbs: []string{"start_processing.action_controller"},
 			},
 			{Title: "Payment provider answered 503", Culprit: "PaymentsController#retry_charge", Level: "warning", InApp: []string{}},
 		},
@@ -113,6 +116,8 @@ func TestComprobarDistinto(t *testing.T) {
 	issue := datos["/api/0/issues/3/"].(map[string]any)
 	ev := issue["latest_event"].(map[string]any)["event"].(map[string]any)
 	ev["environment"] = "development"
+	ev["exceptions"].([]map[string]any)[0]["mechanism"] = map[string]any{"type": "generic", "handled": true}
+	ev["breadcrumbs"] = []map[string]any{{"category": "http"}}
 	ev["tags"] = map[string]any{"plan": "free"}
 	frames := ev["exceptions"].([]map[string]any)[0]["frames"].([]map[string]any)
 	frames[0]["in_app"] = ptr(true)
@@ -142,6 +147,9 @@ func TestComprobarDistinto(t *testing.T) {
 		"sesiones con errores: 0",
 		"sesiones con crash: 1",
 		"sin la etiqueta plan: pro",
+		"mecanismo: generic",
+		"handled: true",
+		"breadcrumb start_processing.action_controller",
 	} {
 		if !strings.Contains(todo, quiere) {
 			t.Errorf("falta el fallo %q en:\n%s", quiere, todo)
