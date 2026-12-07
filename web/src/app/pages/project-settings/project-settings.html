@@ -1,6 +1,6 @@
 <header class="titlebar">
   <h1 class="titlebar__title">{{ t('settings.title') }}</h1>
-  @if (projectOptions().length) {
+  @if (!workspace() && isAdmin() && projectOptions().length) {
     <div class="titlebar__actions titlebar__actions--start">
       <app-pick
         icon="squares-four"
@@ -13,8 +13,47 @@
   }
 </header>
 
+<ng-template #tabs>
+  <nav class="tabs" [attr.aria-label]="t('settings.sections')">
+    @if (isAdmin() && tabProject(); as tp) {
+      @for (s of sections; track s.value) {
+        <a
+          class="tabs__tab"
+          [routerLink]="['/projects', tp.id, 'settings', s.value]"
+          [attr.aria-current]="current() === s.value ? 'page' : null"
+          replaceUrl
+        >
+          <svg [appIcon]="s.icon"></svg>
+          {{ t(s.label) }}
+        </a>
+      }
+      <span class="tabs__sep" aria-hidden="true"></span>
+    }
+    @for (s of workspaceSections; track s.value) {
+      <a
+        class="tabs__tab"
+        [routerLink]="['/settings', s.value]"
+        [attr.aria-current]="current() === s.value ? 'page' : null"
+        replaceUrl
+      >
+        <svg [appIcon]="s.icon"></svg>
+        {{ t(s.label) }}
+      </a>
+    }
+  </nav>
+</ng-template>
+
 <div class="content">
-  @if (projects() === null) {
+  @if (workspace()) {
+    <div class="page">
+      <ng-container [ngTemplateOutlet]="tabs" />
+      @if (current() === 'people') {
+        <app-people-settings />
+      } @else {
+        <app-token-settings />
+      }
+    </div>
+  } @else if (projects() === null) {
     <div class="skeleton" aria-busy="true" [attr.aria-label]="t('settings.loading')">
       <span class="sp-skeleton" style="width: 30%; height: 0.9rem"></span>
       <span class="sp-skeleton" style="width: 60%; height: 0.7rem"></span>
@@ -28,26 +67,17 @@
       <button type="button" class="btn" (click)="load()">{{ t('common.retry') }}</button>
     </div>
   } @else if (projects()?.length === 0) {
-    <div class="state">
-      <svg appIcon="squares-four"></svg>
-      <p class="state__title">{{ t('settings.noProjects.title') }}</p>
-      <p class="state__text">{{ t('settings.noProjects.text') }}</p>
+    <div class="page">
+      <ng-container [ngTemplateOutlet]="tabs" />
+      <div class="state">
+        <svg appIcon="squares-four"></svg>
+        <p class="state__title">{{ t('settings.noProjects.title') }}</p>
+        <p class="state__text">{{ t('settings.noProjects.text') }}</p>
+      </div>
     </div>
   } @else if (project(); as p) {
     <div class="page">
-      <nav class="tabs" [attr.aria-label]="t('settings.sections')">
-        @for (s of sections; track s.value) {
-          <a
-            class="tabs__tab"
-            [routerLink]="['/projects', p.id, 'settings', s.value]"
-            [attr.aria-current]="current() === s.value ? 'page' : null"
-            replaceUrl
-          >
-            <svg [appIcon]="s.icon"></svg>
-            {{ t(s.label) }}
-          </a>
-        }
-      </nav>
+      <ng-container [ngTemplateOutlet]="tabs" />
       @if (current() === 'alerts') {
         <app-alert-rules [projectId]="p.id" />
       } @else if (current() === 'integrations') {

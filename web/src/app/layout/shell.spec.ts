@@ -171,7 +171,7 @@ describe('Shell', () => {
       ['/', 'Errores'],
       ['/releases', 'Releases'],
       ['/monitors', 'Monitores'],
-      ['/settings', 'Ajustes del proyecto'],
+      ['/settings', 'Ajustes'],
     ]);
   });
 });

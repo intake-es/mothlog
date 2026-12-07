@@ -184,6 +184,9 @@
           <div class="rail__who">
             <strong>{{ user()?.name }}</strong>
             <span>{{ user()?.login }}</span>
+            @if (role(); as r) {
+              <span class="rail__role">{{ t(r) }}</span>
+            }
           </div>
           <div class="menu__rule"></div>
           <a class="menu__item" role="menuitem" routerLink="/apps" (click)="menu.set(null)">

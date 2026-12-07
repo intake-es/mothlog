@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { forkJoin, type Subscription } from 'rxjs';
+import { Access } from '../../core/access';
 import { Api, apiError, type Monitor, type Project, type UptimeMonitor } from '../../core/api';
 import { copyText } from '../../core/clipboard';
 import { ago, count, fullDate } from '../../core/format';
@@ -72,6 +73,8 @@ export class MonitorListPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   protected readonly t = inject(I18n).t;
+  /** Crear, editar, pausar o silenciar monitores es de administrador. */
+  protected readonly isAdmin = inject(Access).isAdmin;
   protected readonly statusLabel = MONITOR_STATUS_LABEL;
   protected readonly statusBadge = STATUS_BADGE;
   protected readonly uptimeLabel = UPTIME_STATE_LABEL;

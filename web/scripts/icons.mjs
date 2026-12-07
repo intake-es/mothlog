@@ -71,6 +71,8 @@ const ICONS = {
     'arrows-left-right',
     'eye',
     'pencil-simple-line',
+    'users',
+    'shield-check',
   ],
   fill: [],
   duotone: [
@@ -82,6 +84,7 @@ const ICONS = {
     'pulse',
     'plugs-connected',
     'hourglass-simple',
+    'key',
   ],
 };
 

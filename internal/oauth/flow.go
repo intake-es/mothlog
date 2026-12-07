@@ -168,6 +168,8 @@ func (s *Server) ok(w http.ResponseWriter, r *http.Request, err error) bool {
 		return true
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "this request no longer exists, has expired or was already answered"})
+	case errors.Is(err, store.ErrInvalid):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": ")})
 	default:
 		s.log.ErrorContext(r.Context(), "oauth", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
@@ -175,10 +177,12 @@ func (s *Server) ok(w http.ResponseWriter, r *http.Request, err error) bool {
 	return false
 }
 
-// approve: lo concedido es lo marcado, y nunca más de lo pedido.
+// approve: lo concedido es lo marcado, y nunca más de lo pedido. projects
+// son los proyectos que verá el cliente; sin él o null, todos.
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Scopes []string `json:"scopes"`
+		Scopes   []string `json:"scopes"`
+		Projects []int64  `json:"projects"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
@@ -201,11 +205,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := api.PrincipalFrom(ctx)
-	req, code, err := s.st.ApproveOAuthRequest(ctx, pending.ID, p.Name, granted, now.Add(codeTTL), now)
+	req, code, err := s.st.ApproveOAuthRequest(ctx, pending.ID, p.Name, granted, body.Projects, now.Add(codeTTL), now)
 	if !s.ok(w, r, err) {
 		return
 	}
-	s.log.Info("oauth: consent", "login", p.Name, "client_id", req.ClientID, "client", req.ClientName, "scopes", strings.Join(granted, " "))
+	s.log.Info("oauth: consent", "login", p.Name, "client_id", req.ClientID, "client", req.ClientName, "scopes", strings.Join(granted, " "), "projects", len(body.Projects))
 	params := url.Values{"code": {code}, "iss": {s.issuer}}
 	if req.State != "" {
 		params.Set("state", req.State)

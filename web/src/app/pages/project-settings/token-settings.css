@@ -1,0 +1,211 @@
+.editor {
+  margin-bottom: 1rem;
+}
+
+.editor fieldset.group {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* La leyenda va dentro del grupo, como un título, y no sobre su borde. */
+.editor fieldset.group > legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+.editor fieldset.group > legend + * {
+  clear: both;
+}
+
+.editor__actions {
+  justify-content: flex-end;
+}
+
+.editor__actions .err {
+  margin-right: auto;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.6rem;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+  cursor: pointer;
+}
+
+.choice input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+}
+
+.choice__icon {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+
+.choice__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.choice__hint {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.project-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0.25rem 0 0 1.55rem;
+}
+
+.check__strong {
+  font-weight: 600;
+}
+
+.input--date {
+  width: auto;
+  min-height: 28px;
+  padding: 0.15rem 0.45rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.secret {
+  margin-bottom: 1rem;
+}
+
+.secret__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.secret__value {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.tokens {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.token {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+}
+
+.token + .token {
+  border-top: 1px solid var(--border);
+}
+
+.token__icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--text-muted);
+}
+
+.token__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.token__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+}
+
+.token__name {
+  overflow: hidden;
+  color: var(--heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.token__meta {
+  margin-top: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.token__meta--sub {
+  color: var(--text-subtle);
+}
+
+.token__status--off {
+  color: var(--danger);
+}
+
+.token--off .token__name,
+.token--off .token__icon {
+  color: var(--text-subtle);
+}
+
+.token__revoke {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.token__revoke:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  color: var(--danger);
+}
+
+@media (max-width: 600px) {
+  .token {
+    flex-wrap: wrap;
+  }
+
+  .token__revoke {
+    margin-left: calc(18px + 0.75rem);
+  }
+}

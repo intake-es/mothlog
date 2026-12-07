@@ -198,6 +198,10 @@
   font-size: 0.75rem;
 }
 
+.rail__who .rail__role {
+  color: var(--text-subtle);
+}
+
 .island {
   display: flex;
   flex-direction: column;

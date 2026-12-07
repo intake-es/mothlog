@@ -13,6 +13,7 @@ const GRANTS: OAuthGrant[] = [
     client_name: 'Editor de prueba',
     redirect_uri: 'http://127.0.0.1:43123/callback',
     scopes: ['read', 'write'],
+    projects: null,
     created_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
     last_used_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     last_used_ip: '198.51.100.7',
@@ -23,6 +24,7 @@ const GRANTS: OAuthGrant[] = [
     client_name: 'otra app',
     redirect_uri: 'https://app.example.com/cb',
     scopes: ['read'],
+    projects: [4],
     created_at: new Date(Date.now() - 86_400_000).toISOString(),
     last_used_at: null,
     last_used_ip: null,
@@ -49,6 +51,7 @@ describe('ConnectedAppsPage', () => {
     const fixture = TestBed.createComponent(ConnectedAppsPage);
     fixture.detectChanges();
     http.expectOne('/api/0/oauth/grants/').flush({ data });
+    http.expectOne('/api/0/projects/').flush({ data: [{ id: 4, name: 'web', dsn: '' }] });
     await fixture.whenStable();
     fixture.detectChanges();
     return { fixture, el: fixture.nativeElement as HTMLElement };
@@ -67,6 +70,9 @@ describe('ConnectedAppsPage', () => {
     expect(apps[0].textContent).toContain('Vuelve a 127.0.0.1:43123');
     expect(apps[1].querySelector('app-mark')?.textContent?.trim()).toBe('O');
     expect(apps[1].textContent).toContain('sin usar todavía');
+    // Los proyectos que eligió la persona al dar el acceso.
+    expect(apps[0].querySelector('.app__meta')?.textContent).toContain('Todos los proyectos');
+    expect(apps[1].querySelector('.app__meta')?.textContent).toContain('web');
     expect(el.querySelector('img')).toBeNull();
   });
 

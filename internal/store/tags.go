@@ -100,6 +100,9 @@ const MaxTagValues = 10
 // sobre los eventos que traían la clave, que pueden ser menos que los del issue.
 func (s *Store) IssueTags(ctx context.Context, issueID int64) (IssueTags, error) {
 	out := IssueTags{IssueID: issueID, Tags: []TagDistribution{}}
+	if err := s.checkIssueVisible(ctx, issueID); err != nil {
+		return out, err
+	}
 	err := s.pool.QueryRow(ctx, `SELECT event_count, user_count FROM issues WHERE id = $1`, issueID).
 		Scan(&out.Events, &out.UserCount)
 	if errors.Is(err, db.ErrNoRows) {
@@ -156,7 +159,7 @@ func (s *Store) TagKeys(ctx context.Context, project string) ([]TagKey, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.key, count(DISTINCT t.issue_id) AS n
 		FROM issue_tag_values t JOIN issues i ON i.id = t.issue_id JOIN projects p ON p.id = i.project_id
-		WHERE $1 = '' OR CAST(p.id AS text) = $1 OR p.name = $1
+		WHERE ($1 = '' OR CAST(p.id AS text) = $1 OR p.name = $1)`+projectScopeSQL(ctx, "p.id")+`
 		GROUP BY t.key ORDER BY n DESC, `+s.pool.Dialect().Collate("t.key")+` LIMIT 100`, project)
 	if err != nil {
 		return nil, fmt.Errorf("tag keys: %w", err)
@@ -183,7 +186,7 @@ func (s *Store) TagValues(ctx context.Context, project, key, prefix string) ([]T
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.value, count(*) AS issues, sum(t.count)
 		FROM issue_tag_values t JOIN issues i ON i.id = t.issue_id JOIN projects p ON p.id = i.project_id
-		WHERE t.key = $1 AND ($2 = '' OR CAST(p.id AS text) = $2 OR p.name = $2)
+		WHERE t.key = $1 AND ($2 = '' OR CAST(p.id AS text) = $2 OR p.name = $2)`+projectScopeSQL(ctx, "p.id")+`
 		  AND `+s.pool.Dialect().ILike("t.value", "$3")+`
 		GROUP BY t.value ORDER BY 3 DESC, `+s.pool.Dialect().Collate("t.value")+` LIMIT $4`,
 		key, project, prefixPattern(prefix), maxSuggestions)

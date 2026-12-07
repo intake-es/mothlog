@@ -84,6 +84,8 @@ const ALLOWED = new Set([
   // Las aplicaciones conectadas por OAuth: rutas, permisos, estados de la pantalla y referencias.
   ...['authorize', 'apps', 'read', 'write', 'client', 'deny'],
   ...['loading', 'ready', 'gone', 'failed', 'leaving', 'box', 'cancelBtn', 'button'],
+  // Los permisos: roles, alcances, quién llama, las secciones de ajustes y el hueco del comando.
+  ...['admin', 'member', 'session', 'oauth', 'people', 'tokens', 'cmd'],
 ]);
 
 /** Sin espacios y con pinta de código: rutas, clases, claves con punto, snake_case, MAYÚSCULAS, 6px. */

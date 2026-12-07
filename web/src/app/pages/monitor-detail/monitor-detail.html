@@ -9,7 +9,7 @@
   </h1>
 
   <div class="titlebar__actions">
-    @if (detail(); as d) {
+    @if (isAdmin() && detail(); as d) {
       <button type="button" class="btn" [disabled]="muting()" (click)="toggleMute()">
         <svg [appIcon]="d.muted ? 'bell' : 'bell-slash'"></svg>
         {{ d.muted ? t('monitor.unmute') : t('monitor.mute') }}

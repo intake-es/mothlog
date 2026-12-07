@@ -20,7 +20,7 @@ func (p *Project) fields() []any {
 func (s *Store) ProjectByID(ctx context.Context, id int64) (Project, error) {
 	var p Project
 	err := s.pool.QueryRow(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE id = $1`,
+		`SELECT `+projectColumns+` FROM projects WHERE id = $1`+projectScopeSQL(ctx, "id"),
 		id).Scan(p.fields()...)
 	if errors.Is(err, db.ErrNoRows) {
 		return Project{}, ErrNotFound
@@ -32,7 +32,7 @@ func (s *Store) ProjectByID(ctx context.Context, id int64) (Project, error) {
 }
 
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+projectColumns+` FROM projects ORDER BY id`)
+	rows, err := s.pool.Query(ctx, `SELECT `+projectColumns+` FROM projects WHERE 1 = 1`+projectScopeSQL(ctx, "id")+` ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
@@ -50,7 +50,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 // ProjectByName busca el proyecto con ese nombre; si hay más de uno, es
 // ErrInvalid, porque no se sabe a cuál se refiere.
 func (s *Store) ProjectByName(ctx context.Context, name string) (Project, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+projectColumns+` FROM projects WHERE name = $1 ORDER BY id`, name)
+	rows, err := s.pool.Query(ctx, `SELECT `+projectColumns+` FROM projects WHERE name = $1`+projectScopeSQL(ctx, "id")+` ORDER BY id`, name)
 	if err != nil {
 		return Project{}, fmt.Errorf("find project: %w", err)
 	}

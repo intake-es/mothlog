@@ -68,18 +68,22 @@ type OAuthRequest struct {
 	// Login y Granted, una vez consentida.
 	Login   string
 	Granted []string
+	// Projects son los proyectos que la persona deja ver; nil, todos.
+	Projects []int64
 }
 
 // OAuthGrant es una concesión, como la ve quien la dio.
 type OAuthGrant struct {
-	ID          int64      `json:"id"`
-	ClientID    string     `json:"client_id"`
-	ClientName  string     `json:"client_name"`
-	RedirectURI string     `json:"redirect_uri"`
-	Scopes      []string   `json:"scopes"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastUsedAt  *time.Time `json:"last_used_at"`
-	LastUsedIP  *string    `json:"last_used_ip"`
+	ID          int64    `json:"id"`
+	ClientID    string   `json:"client_id"`
+	ClientName  string   `json:"client_name"`
+	RedirectURI string   `json:"redirect_uri"`
+	Scopes      []string `json:"scopes"`
+	// Projects son los proyectos que ve; nil, todos.
+	Projects   []int64    `json:"projects"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	LastUsedIP *string    `json:"last_used_ip"`
 }
 
 // OAuthTokens son los que se entregan al canjear un código o un refresco.
@@ -98,6 +102,8 @@ type OAuthAccess struct {
 	ClientName string
 	Scopes     []string
 	Resource   string
+	// Projects son los proyectos que ve; nil, todos.
+	Projects []int64
 }
 
 // OAuthTTL son las vidas de los tokens.
@@ -201,24 +207,28 @@ func (s *Store) PendingOAuthRequest(ctx context.Context, id string, now time.Tim
 	return r, nil
 }
 
-// ApproveOAuthRequest apunta que login concede scopes y devuelve el código,
-// que vale hasta codeExpires y se guarda solo como hash.
-func (s *Store) ApproveOAuthRequest(ctx context.Context, id, login string, scopes []string, codeExpires, now time.Time) (OAuthRequest, string, error) {
+// ApproveOAuthRequest apunta que login concede scopes sobre projects (nil,
+// todos) y devuelve el código, que vale hasta codeExpires y se guarda solo
+// como hash.
+func (s *Store) ApproveOAuthRequest(ctx context.Context, id, login string, scopes []string, projects []int64, codeExpires, now time.Time) (OAuthRequest, string, error) {
 	code, err := newSecret("")
 	if err != nil {
 		return OAuthRequest{}, "", err
 	}
+	if projects, err = s.normalizeProjects(ctx, projects); err != nil {
+		return OAuthRequest{}, "", err
+	}
 	r, err := scanOAuthRequest(s.pool.QueryRow(ctx, `
-		UPDATE oauth_requests SET login = $2, granted_scopes = $3, code_sha256 = $4, code_expires_at = $5
+		UPDATE oauth_requests SET login = $2, granted_scopes = $3, code_sha256 = $4, code_expires_at = $5, granted_projects = $7
 		WHERE id = $1 AND code_sha256 IS NULL AND expires_at > $6
-		RETURNING `+oauthRequestCols, id, login, joinScopes(scopes), hashToken(code), codeExpires, now))
+		RETURNING `+oauthRequestCols, id, login, joinScopes(scopes), hashToken(code), codeExpires, now, joinProjects(projects)))
 	if errors.Is(err, db.ErrNoRows) {
 		return OAuthRequest{}, "", ErrNotFound
 	}
 	if err != nil {
 		return OAuthRequest{}, "", fmt.Errorf("consent: %w", err)
 	}
-	r.Login, r.Granted = login, scopes
+	r.Login, r.Granted, r.Projects = login, scopes, projects
 	return r, code, nil
 }
 
@@ -244,12 +254,12 @@ func (s *Store) ExchangeOAuthCode(ctx context.Context, code string, check func(O
 	var out OAuthTokens
 	var failed error
 	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
-		var login, granted *string
+		var login, granted, projects *string
 		var codeExpires *time.Time
 		r, err := scanOAuthRequest(tx.QueryRow(ctx, `
 			UPDATE oauth_requests SET used_at = $2 WHERE code_sha256 = $1 AND used_at IS NULL
-			RETURNING `+oauthRequestCols+`, login, granted_scopes, code_expires_at`, hashToken(code), now),
-			&login, &granted, &codeExpires)
+			RETURNING `+oauthRequestCols+`, login, granted_scopes, code_expires_at, granted_projects`, hashToken(code), now),
+			&login, &granted, &codeExpires, &projects)
 		if errors.Is(err, db.ErrNoRows) {
 			var grantID *int64
 			err := tx.QueryRow(ctx, `SELECT grant_id FROM oauth_requests WHERE code_sha256 = $1`, hashToken(code)).Scan(&grantID)
@@ -279,15 +289,15 @@ func (s *Store) ExchangeOAuthCode(ctx context.Context, code string, check func(O
 			failed = ErrOAuthExpired
 			return nil
 		}
-		r.Login, r.Granted = *login, splitScopes(*granted)
+		r.Login, r.Granted, r.Projects = *login, splitScopes(*granted), splitProjects(projects)
 		if failed = check(r); failed != nil {
 			return nil
 		}
 		var grantID int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO oauth_grants (login, client_id, client_name, redirect_uri, scopes, resource, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			r.Login, r.ClientID, r.ClientName, r.RedirectURI, joinScopes(r.Granted), r.Resource, now).Scan(&grantID); err != nil {
+			INSERT INTO oauth_grants (login, client_id, client_name, redirect_uri, scopes, resource, created_at, projects)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			r.Login, r.ClientID, r.ClientName, r.RedirectURI, joinScopes(r.Granted), r.Resource, now, joinProjects(r.Projects)).Scan(&grantID); err != nil {
 			return fmt.Errorf("create grant: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE oauth_requests SET grant_id = $2 WHERE id = $1`, r.ID, grantID); err != nil {
@@ -404,12 +414,12 @@ func (s *Store) AuthenticateOAuth(ctx context.Context, access, ip string, now ti
 	var a OAuthAccess
 	var scopes string
 	var lastUsed *time.Time
-	var lastIP *string
+	var lastIP, projects *string
 	err := s.pool.QueryRow(ctx, `
-		SELECT g.id, g.login, g.client_id, g.client_name, t.scopes, g.resource, g.last_used_at, g.last_used_ip
+		SELECT g.id, g.login, g.client_id, g.client_name, t.scopes, g.resource, g.last_used_at, g.last_used_ip, g.projects
 		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
 		WHERE t.token_sha256 = $1 AND t.kind = 'access' AND t.expires_at > $2 AND g.revoked_at IS NULL`,
-		hashToken(access), now).Scan(&a.GrantID, &a.Login, &a.ClientID, &a.ClientName, &scopes, &a.Resource, &lastUsed, &lastIP)
+		hashToken(access), now).Scan(&a.GrantID, &a.Login, &a.ClientID, &a.ClientName, &scopes, &a.Resource, &lastUsed, &lastIP, &projects)
 	if errors.Is(err, db.ErrNoRows) {
 		return OAuthAccess{}, ErrNotFound
 	}
@@ -417,6 +427,7 @@ func (s *Store) AuthenticateOAuth(ctx context.Context, access, ip string, now ti
 		return OAuthAccess{}, fmt.Errorf("find OAuth token: %w", err)
 	}
 	a.Scopes = splitScopes(scopes)
+	a.Projects = splitProjects(projects)
 	if lastUsed == nil || now.Sub(*lastUsed) > time.Minute || lastIP == nil || *lastIP != ip {
 		if _, err := s.pool.Exec(ctx, `UPDATE oauth_grants SET last_used_at = $2, last_used_ip = $3 WHERE id = $1`,
 			a.GrantID, now, ip); err != nil {
@@ -456,7 +467,7 @@ func (s *Store) RevokeOAuthToken(ctx context.Context, token, clientID string, no
 // token que aún vale, de la más nueva a la más vieja.
 func (s *Store) OAuthGrants(ctx context.Context, login string, now time.Time) ([]OAuthGrant, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT g.id, g.client_id, g.client_name, g.redirect_uri, g.scopes, g.created_at, g.last_used_at, g.last_used_ip
+		SELECT g.id, g.client_id, g.client_name, g.redirect_uri, g.scopes, g.created_at, g.last_used_at, g.last_used_ip, g.projects
 		FROM oauth_grants g
 		WHERE g.login = $1 AND g.revoked_at IS NULL AND EXISTS (
 			SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND t.expires_at > $2 AND t.used_at IS NULL)
@@ -467,8 +478,10 @@ func (s *Store) OAuthGrants(ctx context.Context, login string, now time.Time) ([
 	return db.CollectRows(rows, func(r db.CollectableRow) (OAuthGrant, error) {
 		var g OAuthGrant
 		var scopes string
-		err := r.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &g.CreatedAt, &g.LastUsedAt, &g.LastUsedIP)
+		var projects *string
+		err := r.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &g.CreatedAt, &g.LastUsedAt, &g.LastUsedIP, &projects)
 		g.Scopes = splitScopes(scopes)
+		g.Projects = splitProjects(projects)
 		return g, err
 	})
 }

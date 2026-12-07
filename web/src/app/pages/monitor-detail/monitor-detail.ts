@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Subscription } from 'rxjs';
+import { Access } from '../../core/access';
 import { Api, apiError, type CheckIn, type MonitorDetail } from '../../core/api';
 import { ago, fullDate } from '../../core/format';
 import { I18n, plural } from '../../core/i18n';
@@ -50,6 +51,8 @@ export class MonitorDetailPage {
   private readonly api = inject(Api);
   private readonly pageTitle = inject(PageTitle);
   protected readonly t = inject(I18n).t;
+  /** Crear, editar, pausar o silenciar monitores es de administrador. */
+  protected readonly isAdmin = inject(Access).isAdmin;
   protected readonly statusLabel = MONITOR_STATUS_LABEL;
   protected readonly checkInLabel = CHECKIN_STATUS_LABEL;
   protected readonly statusBadge = STATUS_BADGE;

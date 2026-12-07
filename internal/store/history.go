@@ -148,11 +148,17 @@ func (s *Store) AddComment(ctx context.Context, issueID int64, a Actor, body str
 	if err != nil {
 		return Comment{}, err
 	}
+	if err := s.checkIssueVisible(ctx, issueID); err != nil {
+		return Comment{}, err
+	}
 	return insertComment(ctx, s.pool, issueID, a, body)
 }
 
 // DeleteComment borra un comentario del issue si es de a.
 func (s *Store) DeleteComment(ctx context.Context, issueID, commentID int64, a Actor) error {
+	if err := s.checkIssueVisible(ctx, issueID); err != nil {
+		return err
+	}
 	var author, kind string
 	err := s.pool.QueryRow(ctx, `SELECT author, author_kind FROM issue_comments WHERE id = $1 AND issue_id = $2`,
 		commentID, issueID).Scan(&author, &kind)
@@ -281,6 +287,9 @@ func (s *Store) ChangeIssueStatus(ctx context.Context, id int64, status string, 
 	}
 	if !slices.Contains(changeSources, by.Source) {
 		return Issue{}, fmt.Errorf("%w: change source %q", ErrInvalid, by.Source)
+	}
+	if err := s.checkIssueVisible(ctx, id); err != nil {
+		return Issue{}, err
 	}
 	comment := ""
 	if strings.TrimSpace(by.Comment) != "" {

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/intake-es/mothlog/internal/event"
+	"github.com/intake-es/mothlog/internal/store"
 )
 
 // Debug IDs que `sourcemaps inject` dio a los .js de testdata/sentry-cli/inject.
@@ -222,6 +223,31 @@ func TestSentryCLIAuth(t *testing.T) {
 	}
 	if rec := serve(t, s, http.MethodPost, "/api/0/organizations/o/artifactbundle/assemble/", "Bearer x", "application/json", []byte(`{}`)); rec.Code != http.StatusUnauthorized {
 		t.Errorf("ensamblar con token malo: %d", rec.Code)
+	}
+}
+
+// Subir pide un token write o admin, y solo a sus proyectos.
+func TestSentryCLITokenScope(t *testing.T) {
+	url := "/api/0/organizations/o/chunk-upload/"
+	release := "/api/0/projects/o/web/releases/"
+	for _, tc := range []struct {
+		token         store.Token
+		chunk, create int
+	}{
+		{store.Token{Name: "lector", Scope: store.ScopeRead}, http.StatusForbidden, http.StatusForbidden},
+		{store.Token{Name: "ci", Scope: store.ScopeWrite}, http.StatusOK, http.StatusCreated},
+		{store.Token{Name: "ci-otro", Scope: store.ScopeWrite, Projects: []int64{webID + 1}}, http.StatusOK, http.StatusNotFound},
+		{store.Token{Name: "ci-web", Scope: store.ScopeWrite, Projects: []int64{webID}}, http.StatusOK, http.StatusCreated},
+	} {
+		m := newMemStore()
+		m.token = tc.token
+		s := New(m, quiet(), Options{})
+		if rec := serve(t, s, http.MethodGet, url, "Bearer "+apiToken, "", nil); rec.Code != tc.chunk {
+			t.Errorf("%s: chunk-upload = %d %s", tc.token.Name, rec.Code, rec.Body)
+		}
+		if rec := serve(t, s, http.MethodPost, release, "Bearer "+apiToken, "application/json", []byte(`{"version":"web@1.0.0"}`)); rec.Code != tc.create {
+			t.Errorf("%s: crear release = %d %s", tc.token.Name, rec.Code, rec.Body)
+		}
 	}
 }
 

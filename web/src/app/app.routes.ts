@@ -1,4 +1,5 @@
 import type { Routes } from '@angular/router';
+import { accessGuard, adminGuard } from './core/access';
 import type { Key } from './core/i18n';
 import { authGuard, loginGuard } from './core/session';
 import { Shell } from './layout/shell';
@@ -20,7 +21,7 @@ export const routes: Routes = [
   {
     path: '',
     component: Shell,
-    canActivate: [authGuard],
+    canActivate: [authGuard, accessGuard],
     children: [
       {
         path: '',
@@ -53,6 +54,7 @@ export const routes: Routes = [
       },
       {
         path: 'monitors/uptime/new',
+        canActivate: [adminGuard],
         loadComponent: () =>
           import('./pages/uptime-form/uptime-form').then((m) => m.UptimeFormPage),
         title: 'title.uptimeNew' satisfies Key,
@@ -65,6 +67,7 @@ export const routes: Routes = [
       },
       {
         path: 'monitors/:project/uptime/:slug/edit',
+        canActivate: [adminGuard],
         loadComponent: () =>
           import('./pages/uptime-form/uptime-form').then((m) => m.UptimeFormPage),
         title: 'title.uptimeEdit' satisfies Key,
@@ -77,6 +80,12 @@ export const routes: Routes = [
       },
       {
         path: 'settings',
+        loadComponent: () =>
+          import('./pages/project-settings/project-settings').then((m) => m.ProjectSettingsPage),
+        title: 'title.settings' satisfies Key,
+      },
+      {
+        path: 'settings/:section',
         loadComponent: () =>
           import('./pages/project-settings/project-settings').then((m) => m.ProjectSettingsPage),
         title: 'title.settings' satisfies Key,

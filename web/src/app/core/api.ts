@@ -607,6 +607,52 @@ export interface UptimeInput {
   paused?: boolean;
 }
 
+/** Un rol de persona: un miembro ve, comenta, asigna y cambia estados; un administrador, además, lo gestiona todo. */
+export type Role = 'admin' | 'member';
+/** Lo que puede hacer un token: leer; además comentar, asignar y cambiar estados; o lo de un administrador. */
+export type TokenScope = 'read' | 'write' | 'admin';
+
+/** Quien usa el panel, con lo que puede hacer. */
+export interface Me {
+  kind: 'session' | 'token' | 'oauth';
+  name: string;
+  scope: TokenScope;
+  role?: Role;
+  /** Los proyectos que ve; null, todos. */
+  projects: number[] | null;
+}
+
+export interface Person {
+  login: string;
+  name: string;
+  avatar_url: string | null;
+  provider: string;
+  last_login_at: string;
+  role: Role;
+}
+
+export interface ApiToken {
+  id: number;
+  name: string;
+  scope: TokenScope;
+  /** Los proyectos que ve; null, todos. */
+  projects: number[] | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  /** Quién lo creó; null en los de la línea de órdenes y los de antes. */
+  created_by: string | null;
+}
+
+export interface TokenInput {
+  name: string;
+  scope: TokenScope;
+  projects: number[] | null;
+  expires_at: string | null;
+}
+
 const BASE = '/api/0';
 
 @Injectable({ providedIn: 'root' })
@@ -615,6 +661,41 @@ export class Api {
 
   projects(): Observable<Page<Project>> {
     return this.http.get<Page<Project>>(`${BASE}/projects/`);
+  }
+
+  me(): Observable<Me> {
+    return this.http.get<Me>(`${BASE}/me/`);
+  }
+
+  people(): Observable<Page<Person>> {
+    return this.http.get<Page<Person>>(`${BASE}/people/`);
+  }
+
+  setRole(login: string, role: Role): Observable<{ login: string; role: Role }> {
+    return this.http.patch<{ login: string; role: Role }>(
+      `${BASE}/people/${encodeURIComponent(login)}/`,
+      { role },
+    );
+  }
+
+  /** Cierra sus sesiones y revoca sus aplicaciones del MCP y sus tokens. */
+  revokePerson(login: string): Observable<{ login: string; grants: number; tokens: number }> {
+    return this.http.post<{ login: string; grants: number; tokens: number }>(
+      `${BASE}/people/${encodeURIComponent(login)}/revoke/`,
+      null,
+    );
+  }
+
+  tokens(): Observable<Page<ApiToken>> {
+    return this.http.get<Page<ApiToken>>(`${BASE}/tokens/`);
+  }
+
+  createToken(input: TokenInput): Observable<{ token: ApiToken; secret: string }> {
+    return this.http.post<{ token: ApiToken; secret: string }>(`${BASE}/tokens/`, input);
+  }
+
+  revokeToken(id: number): Observable<void> {
+    return this.http.delete<void>(`${BASE}/tokens/${id}/`);
   }
 
   /** La lista siempre pide la serie diaria, para la minigráfica de cada fila. */

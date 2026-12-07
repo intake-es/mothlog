@@ -197,6 +197,13 @@ type tokens struct {
 // consentimiento del panel con la sesión y la vuelta con el código.
 func (s *liveServer) authorize(t *testing.T, clientID, redirect, verifier string, grant []string) string {
 	t.Helper()
+	return s.authorizeProjects(t, clientID, redirect, verifier, grant, nil)
+}
+
+// authorizeProjects es authorize eligiendo en el consentimiento los
+// proyectos que verá el cliente; nil, todos.
+func (s *liveServer) authorizeProjects(t *testing.T, clientID, redirect, verifier string, grant []string, projects []int64) string {
+	t.Helper()
 	q := url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirect}, "scope": {"read write"},
 		"state": {"estado-1"}, "code_challenge": {challenge(verifier)}, "code_challenge_method": {"S256"},
@@ -219,7 +226,11 @@ func (s *liveServer) authorize(t *testing.T, clientID, redirect, verifier string
 	if r.code != http.StatusOK || pending.RedirectURI != redirect || !slices.Equal(pending.Scopes, []string{"read", "write"}) {
 		t.Fatalf("petición pendiente = %d %s", r.code, r.body)
 	}
-	body, _ := json.Marshal(map[string]any{"scopes": grant})
+	consent := map[string]any{"scopes": grant}
+	if projects != nil {
+		consent["projects"] = projects
+	}
+	body, _ := json.Marshal(consent)
 	if r := s.do(t, s.web, http.MethodPost, "/api/0/oauth/requests/"+id+"/approve", bytes.NewReader(body),
 		map[string]string{"Content-Type": "application/json"}); r.code != http.StatusForbidden {
 		t.Fatalf("consentir sin Origin = %d, quiero 403", r.code)
@@ -585,5 +596,69 @@ func TestMCPOAuthTokensFromBeforeRename(t *testing.T) {
 	}
 	if bad, status := s.refresh(t, clientID, refresh); status != http.StatusBadRequest || bad.Error != "invalid_grant" {
 		t.Errorf("el refresco ier_ gastado sigue valiendo: %d %+v", status, bad)
+	}
+}
+
+// Los proyectos que elige la persona al conceder el acceso limitan lo que el
+// cliente ve por el MCP: ni en las búsquedas ni por id.
+func TestMCPOAuthProjects(t *testing.T) {
+	s := startServer(t)
+	redirect := "https://cliente.example.com/vuelta"
+	s.devLogin(t)
+	web, back := s.db.AddProject(t, "web"), s.db.AddProject(t, "backend")
+	s.db.AddIssue(t, storetest.Issue{ProjectID: web.ID, Title: "TypeError: x is undefined", Count: 1})
+	backIssue := s.db.AddIssue(t, storetest.Issue{ProjectID: back.ID, Title: "KeyError: 'pedido'", Count: 1})
+
+	id := s.register(t, "Agente", redirect)
+	v := storetest.RandomHex(t, 32)
+	tok, status := s.exchange(t, id, redirect, s.authorizeProjects(t, id, redirect, v, []string{"read", "write"}, []int64{web.ID}), v)
+	if status != http.StatusOK {
+		t.Fatalf("canje = %d %+v", status, tok)
+	}
+	cs, err := s.mcp(t, tok.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs.Close() }()
+	for _, args := range []map[string]any{{}, {"query": "KeyError"}, {"project": "backend"}, {"status": "all", "query": "project:backend"}} {
+		out, isErr := callTool(t, cs, "list_issues", args)
+		if isErr || strings.Contains(out, "KeyError") {
+			t.Errorf("list_issues %v = %v %s", args, isErr, out)
+		}
+	}
+	if out, _ := callTool(t, cs, "list_issues", nil); !strings.Contains(out, "TypeError") {
+		t.Errorf("no ve los de web: %s", out)
+	}
+	for _, tool := range []string{"get_issue", "get_issue_context", "list_comments"} {
+		if out, isErr := callTool(t, cs, tool, map[string]any{"issue_id": backIssue}); !isErr || !strings.Contains(out, "no such issue") {
+			t.Errorf("%s del otro proyecto = %v %s", tool, isErr, out)
+		}
+	}
+	if out, isErr := callTool(t, cs, "set_issue_status", map[string]any{"issue_id": backIssue, "status": "resolved"}); !isErr {
+		t.Errorf("cambiar el estado del otro proyecto = %s", out)
+	}
+	if out, isErr := callTool(t, cs, "get_digest", map[string]any{"project": "backend"}); !isErr || !strings.Contains(out, "no such project") {
+		t.Errorf("resumen del otro proyecto = %v %s", isErr, out)
+	}
+	var grants struct {
+		Data []store.OAuthGrant `json:"data"`
+	}
+	r := s.do(t, s.web, http.MethodGet, "/api/0/oauth/grants/", nil, nil)
+	r.json(t, &grants)
+	if len(grants.Data) != 1 || !slices.Equal(grants.Data[0].Projects, []int64{web.ID}) {
+		t.Errorf("aplicaciones = %s", r.body)
+	}
+	// Con el refresco sigue limitada.
+	tok, status = s.refresh(t, id, tok.Refresh)
+	if status != http.StatusOK {
+		t.Fatalf("refresco = %d", status)
+	}
+	cs2, err := s.mcp(t, tok.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs2.Close() }()
+	if out, _ := callTool(t, cs2, "list_issues", map[string]any{"query": "KeyError"}); strings.Contains(out, "KeyError") {
+		t.Errorf("tras refrescar ve otro proyecto: %s", out)
 	}
 }

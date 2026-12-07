@@ -127,7 +127,7 @@ If a person can't be saved, nobody gets in, with GitHub, OIDC or the development
 Membership in the GitHub org, or in the OIDC provider's group or domain, is only checked when signing in. To remove someone:
 
 1. Remove them from the GitHub org, or from the provider's group (or domain), so they can't sign in again.
-2. End their open sessions and revoke the apps they connected to the MCP with OAuth:
+2. End their open sessions and revoke the apps they connected to the MCP with OAuth and the API tokens they created:
 
    ```sh
    mothlog people list            # who has signed in: login, name, provider, id, last sign-in and revocation
@@ -136,7 +136,7 @@ Membership in the GitHub org, or in the OIDC provider's group or domain, is only
 
    Without this step, their cookie would keep working for up to 7 days.
 
-`people revoke` doesn't touch API tokens, which belong to no one: revoke the ones they used with `mothlog tokens revoke <name>`.
+Tokens created with the command line belong to no one unless they were given `--owner`: revoke the ones they used with `mothlog tokens revoke <name>`. Admins can also do this step in **Settings → People**.
 
 ### People saved by older versions
 

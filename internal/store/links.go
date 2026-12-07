@@ -103,6 +103,9 @@ func collectLinks(rows db.Rows, err error) ([]IssueLink, error) {
 
 // IssueLinks son los enlaces del issue, del más viejo al más nuevo.
 func (s *Store) IssueLinks(ctx context.Context, issueID int64) ([]IssueLink, error) {
+	if err := s.checkIssueVisible(ctx, issueID); err != nil {
+		return nil, err
+	}
 	return IssueLinksOf(ctx, s.pool, issueID)
 }
 

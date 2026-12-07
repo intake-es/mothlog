@@ -319,7 +319,7 @@ type UptimeFilter struct {
 // disponibilidad y sus últimas comprobaciones.
 func (s *Store) ListUptimeMonitors(ctx context.Context, f UptimeFilter, now time.Time) ([]UptimeMonitor, error) {
 	var args []any
-	where := []string{"true"}
+	where := []string{"true" + projectScopeSQL(ctx, "m.project_id")}
 	if f.Project != "" {
 		p, err := s.ProjectByRef(ctx, f.Project)
 		if err != nil {
@@ -463,7 +463,7 @@ func availability(created time.Time, incidents []span, now time.Time, window tim
 // UptimeMonitor busca el monitor por proyecto y slug.
 func (s *Store) UptimeMonitor(ctx context.Context, projectID int64, slug string) (UptimeMonitor, error) {
 	m, err := scanUptime(s.pool.QueryRow(ctx, `SELECT `+uptimeColumns+uptimeFrom+`
-		WHERE m.project_id = $1 AND m.slug = $2`, projectID, slug))
+		WHERE m.project_id = $1 AND m.slug = $2`+projectScopeSQL(ctx, "m.project_id"), projectID, slug))
 	if errors.Is(err, db.ErrNoRows) {
 		return UptimeMonitor{}, ErrNotFound
 	}

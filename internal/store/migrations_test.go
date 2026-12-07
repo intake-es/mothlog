@@ -672,7 +672,11 @@ func TestMigrationOIDC(t *testing.T) {
 	}
 
 	// Lo de antes sigue: la persona de GitHub vuelve con su login, su
-	// asignación, su historial y assigned:me.
+	// asignación, su historial y assigned:me. El código de hoy guarda el rol
+	// de quien entra: esa migración va antes, fuera de orden.
+	if _, err := p.ApplyVersion(ctx, 28, true); err != nil {
+		t.Fatal(err)
+	}
 	s := storeOn(pool)
 	if login, err := s.SaveIdentity(ctx, Person{Login: "ana", Name: "Ana", Provider: LoginGitHub, Subject: "ana"}); err != nil || login != "ana" {
 		t.Fatalf("ana de GitHub vuelve como %q, %v", login, err)

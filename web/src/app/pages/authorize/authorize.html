@@ -71,6 +71,42 @@
         }
       </fieldset>
 
+      @if (projects().length > 1) {
+        <fieldset class="consent__scopes" [disabled]="sending() || state() === 'leaving'">
+          <legend class="consent__legend">{{ t('consent.projects') }}</legend>
+          <label class="scope">
+            <input type="radio" name="projects" value="all" [checked]="allProjects()" (change)="allProjects.set(true)" />
+            <svg class="scope__icon" appIcon="squares-four"></svg>
+            <span class="scope__text">
+              <span class="scope__label">{{ t('consent.projects.all') }}</span>
+              <span class="scope__hint">{{ t('consent.projects.allHint') }}</span>
+            </span>
+          </label>
+          <label class="scope">
+            <input type="radio" name="projects" value="some" [checked]="!allProjects()" (change)="allProjects.set(false)" />
+            <svg class="scope__icon" appIcon="funnel"></svg>
+            <span class="scope__text">
+              <span class="scope__label">{{ t('consent.projects.some') }}</span>
+            </span>
+          </label>
+          @if (!allProjects()) {
+            <div class="consent__projects">
+              @for (p of projects(); track p.id) {
+                <label class="consent__project">
+                  <input
+                    type="checkbox"
+                    [name]="'project-' + p.id"
+                    [checked]="chosenProjects().has(p.id)"
+                    (change)="toggleProject(p.id, $any($event.target).checked)"
+                  />
+                  {{ p.name }}
+                </label>
+              }
+            </div>
+          }
+        </fieldset>
+      }
+
       <p class="consent__note">{{ note() }}</p>
 
       @if (sendError()) {
@@ -87,7 +123,7 @@
           <button
             type="button"
             class="btn btn--primary consent__btn"
-            [disabled]="sending() || chosen().size === 0"
+            [disabled]="sending() || !ready()"
             (click)="allow()"
           >
             {{ t('consent.allow') }}
@@ -95,6 +131,8 @@
         </div>
         @if (chosen().size === 0) {
           <p class="consent__hint">{{ t('consent.none') }}</p>
+        } @else if (!ready()) {
+          <p class="consent__hint">{{ t('consent.projects.none') }}</p>
         }
       }
     }

@@ -32,7 +32,7 @@ func TestOAuthGrantFollowsPerson(t *testing.T) {
 			Scopes: []string{"read"}, CodeChallenge: "x", Resource: "https://e.example.com/mcp", ExpiresAt: now.Add(time.Minute)}, now); err != nil {
 			t.Fatal(err)
 		}
-		_, code, err := s.ApproveOAuthRequest(ctx, id, login, []string{"read"}, now.Add(time.Minute), now)
+		_, code, err := s.ApproveOAuthRequest(ctx, id, login, []string{"read"}, nil, now.Add(time.Minute), now)
 		if err != nil {
 			t.Fatal(err)
 		}

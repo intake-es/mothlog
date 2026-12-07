@@ -38,17 +38,6 @@ func actorFrom(ctx context.Context) *store.Actor {
 	return &store.Actor{Name: p.Name, Kind: store.ActorToken}
 }
 
-// scopesFrom son los permisos de un token de OAuth; nil, todos.
-func scopesFrom(ctx context.Context) []string {
-	if p, ok := PrincipalFrom(ctx); ok && p.Kind == "oauth" {
-		if p.Scopes == nil {
-			return []string{}
-		}
-		return p.Scopes
-	}
-	return nil
-}
-
 // sourceFrom: con sesión, la petición viene de la interfaz; con token, de la API.
 func sourceFrom(ctx context.Context) string {
 	if p, ok := PrincipalFrom(ctx); ok && p.Kind == "session" {

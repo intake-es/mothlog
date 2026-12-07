@@ -197,7 +197,7 @@ func (s *Store) ListIssues(ctx context.Context, f IssueFilter) (IssuePage, error
 		return IssuePage{}, err
 	}
 
-	where := []string{"true"}
+	where := []string{"true" + projectScopeSQL(ctx, "i.project_id")}
 	var args []any
 	arg := func(v any) string {
 		args = append(args, v)
@@ -332,7 +332,7 @@ func (s *Store) IssueIn(ctx context.Context, id int64, env string) (Issue, error
 		envArg, args = "$2", append(args, env)
 	}
 	cols, from := issueWithAssigneeSQL(s.pool.Dialect(), envArg)
-	i, err := scanIssueWithAssignee(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM `+from+` WHERE i.id = $1`, args...))
+	i, err := scanIssueWithAssignee(s.pool.QueryRow(ctx, `SELECT `+cols+` FROM `+from+` WHERE i.id = $1`+projectScopeSQL(ctx, "i.project_id"), args...))
 	if errors.Is(err, db.ErrNoRows) {
 		return Issue{}, ErrNotFound
 	}
@@ -387,12 +387,12 @@ const (
 func (s *Store) Event(ctx context.Context, ref string) (StoredEvent, error) {
 	var row db.Row
 	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
-		row = s.pool.QueryRow(ctx, `SELECT `+storedEventColumns+` FROM events WHERE id = $1`, id)
+		row = s.pool.QueryRow(ctx, `SELECT `+storedEventColumns+` FROM events WHERE id = $1`+projectScopeSQL(ctx, "project_id"), id)
 	} else if isUUID(ref) {
 		// Como lo guarda la ingesta: 32 hexadecimales en minúscula.
 		ref = strings.ToLower(strings.ReplaceAll(ref, "-", ""))
 		row = s.pool.QueryRow(ctx, `SELECT `+storedEventColumns+` FROM events WHERE event_id = `+
-			s.pool.Dialect().Typed("$1", "uuid")+` ORDER BY id LIMIT 1`, ref)
+			s.pool.Dialect().Typed("$1", "uuid")+projectScopeSQL(ctx, "project_id")+` ORDER BY id LIMIT 1`, ref)
 	} else {
 		return StoredEvent{}, ErrNotFound
 	}

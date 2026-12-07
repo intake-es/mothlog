@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { signInAs } from '../../core/access.testing';
 import type { CheckInMark, Monitor, UptimeCheck, UptimeMonitor } from '../../core/api';
 import { I18n, lang } from '../../core/i18n';
 import { spanishLeft } from '../../core/i18n.testing';
@@ -140,6 +141,7 @@ describe('MonitorListPage', () => {
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
+    signInAs('admin');
   });
 
   afterEach(() => {
@@ -184,6 +186,13 @@ describe('MonitorListPage', () => {
     expect(rows[1].querySelector('.sp-badge--gray')?.textContent).toContain('Silenciado');
     expect(rows[2].querySelector('.row__status')?.textContent?.trim()).toBe('Esperando');
     expect(rows[2].querySelectorAll('.row__when')[0].textContent?.trim()).toBe('—');
+  });
+
+  it('a un miembro no le ofrece crear monitores', async () => {
+    signInAs('member');
+    const { el } = await render([]);
+    expect(el.querySelector('a[href^="/monitors/uptime/new"]')).toBeNull();
+    expect(el.querySelector('.state__title')?.textContent).toBe('Todavía no hay monitores');
   });
 
   it('sin monitores explica qué son y da las dos formas de tener uno', async () => {

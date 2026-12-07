@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { Api, type Project } from '../../core/api';
 import { around, I18n, type Key } from '../../core/i18n';
 import { Browser, OAuthApi, type OAuthRequest, SCOPES, type Scope } from '../../core/oauth';
 import { Session } from '../../core/session';
@@ -50,6 +51,7 @@ export class AuthorizePage {
   readonly error = input<string>();
 
   private readonly api = inject(OAuthApi);
+  private readonly projectsApi = inject(Api);
   private readonly browser = inject(Browser);
   private readonly session = inject(Session);
   protected readonly t = inject(I18n).t;
@@ -57,6 +59,10 @@ export class AuthorizePage {
   protected readonly state = signal<State>('loading');
   protected readonly req = signal<OAuthRequest | null>(null);
   protected readonly chosen = signal<ReadonlySet<Scope>>(new Set(['read']));
+  /** Los proyectos que puede elegir; con uno solo no hay nada que elegir. */
+  protected readonly projects = signal<Project[]>([]);
+  protected readonly allProjects = signal(true);
+  protected readonly chosenProjects = signal<ReadonlySet<number>>(new Set());
   protected readonly sending = signal(false);
   protected readonly sendError = signal('');
 
@@ -86,8 +92,17 @@ export class AuthorizePage {
     }
   });
 
+  /** Se puede conceder: algún permiso y, si no son todos, algún proyecto. */
+  protected readonly ready = computed(
+    () => this.chosen().size > 0 && (this.allProjects() || this.chosenProjects().size > 0),
+  );
+
   constructor() {
     void this.session.load();
+    this.projectsApi.projects().subscribe({
+      next: (page) => this.projects.set(page.data),
+      error: () => this.projects.set([]),
+    });
     effect(() => {
       const id = this.request();
       if (id && !this.error()) {
@@ -119,13 +134,28 @@ export class AuthorizePage {
     this.chosen.set(next);
   }
 
+  protected toggleProject(projectId: number, on: boolean): void {
+    const next = new Set(this.chosenProjects());
+    if (on) {
+      next.add(projectId);
+    } else {
+      next.delete(projectId);
+    }
+    this.chosenProjects.set(next);
+  }
+
   protected allow(): void {
     const id = this.request();
     const scopes = SCOPES.filter((s) => this.chosen().has(s));
-    if (!id || scopes.length === 0) {
+    if (!id || !this.ready()) {
       return;
     }
-    this.answer(this.api.approve(id, scopes));
+    const projects = this.allProjects()
+      ? null
+      : this.projects()
+          .map((p) => p.id)
+          .filter((p) => this.chosenProjects().has(p));
+    this.answer(this.api.approve(id, scopes, projects));
   }
 
   protected deny(): void {

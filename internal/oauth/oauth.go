@@ -162,7 +162,7 @@ func (s *Server) Authenticator() api.Authenticator {
 		if a.Resource != s.resource {
 			return api.Principal{}, false, api.ErrBadToken
 		}
-		return api.Principal{Kind: "oauth", Name: a.Login, Via: a.ClientName, Scopes: a.Scopes}, true, nil
+		return api.Principal{Kind: "oauth", Name: a.Login, Via: a.ClientName, Scopes: a.Scopes, Projects: a.Projects}, true, nil
 	}
 }
 

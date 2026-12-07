@@ -319,7 +319,7 @@ func (s *Store) ListReleases(ctx context.Context, f ReleaseFilter) (ReleasePage,
 		return ReleasePage{}, err
 	}
 	args := []any{f.Environment}
-	where := []string{"true"}
+	where := []string{"true" + projectScopeSQL(ctx, "r.project_id")}
 	arg := func(v any) string {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
@@ -403,7 +403,7 @@ func (s *Store) loadDeploys(ctx context.Context, rels []Release, env string) err
 // de un entorno (vacío, todos).
 func (s *Store) Release(ctx context.Context, projectID int64, version, env string) (Release, error) {
 	r, err := scanRelease(s.pool.QueryRow(ctx, `SELECT `+releaseColumns+` FROM `+releaseFrom(s.pool.Dialect())+`
-		WHERE r.project_id = $2 AND r.version = $3`, env, projectID, version))
+		WHERE r.project_id = $2 AND r.version = $3`+projectScopeSQL(ctx, "r.project_id"), env, projectID, version))
 	if errors.Is(err, db.ErrNoRows) {
 		return Release{}, ErrNotFound
 	}
@@ -557,7 +557,7 @@ func (s *Store) Environments(ctx context.Context, project string) ([]Environment
 	rows, err := s.pool.Query(ctx, `
 		SELECT s.environment, count(DISTINCT s.issue_id), CAST(sum(s.event_count) AS bigint), max(s.last_seen)
 		FROM issue_stats s JOIN projects p ON p.id = s.project_id
-		WHERE s.environment <> '' AND ($1 = '' OR CAST(p.id AS text) = $1 OR p.name = $1)
+		WHERE s.environment <> '' AND ($1 = '' OR CAST(p.id AS text) = $1 OR p.name = $1)`+projectScopeSQL(ctx, "p.id")+`
 		GROUP BY s.environment ORDER BY max(s.last_seen) DESC, `+s.pool.Dialect().Collate("s.environment"), project)
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
@@ -581,7 +581,7 @@ func (s *Store) Environments(ctx context.Context, project string) ([]Environment
 // clave pública de un proyecto puede crearlas.
 func (s *Store) ReleaseProjects(ctx context.Context, version string) ([]Project, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+projectColumns+` FROM projects
-		WHERE id IN (SELECT project_id FROM releases WHERE version = $1 AND declared_at IS NOT NULL) ORDER BY id`, version)
+		WHERE id IN (SELECT project_id FROM releases WHERE version = $1 AND declared_at IS NOT NULL)`+projectScopeSQL(ctx, "id")+` ORDER BY id`, version)
 	if err != nil {
 		return nil, fmt.Errorf("release projects: %w", err)
 	}
