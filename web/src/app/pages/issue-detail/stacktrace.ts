@@ -15,6 +15,8 @@ export interface FrameView {
   frame: Frame;
   file: string;
   fn: string;
+  /** El nombre minificado, si el source map dio otro: va con la posición minificada. */
+  minifiedFn: string;
   position: string;
   inApp: boolean;
   lines: CodeLine[];
@@ -57,7 +59,8 @@ function frameView(f: Frame, key: string, inApp: boolean): FrameView {
     key,
     frame: f,
     file,
-    fn: f.function || '',
+    fn: f.original_function || f.function || '',
+    minifiedFn: f.original_function && f.function !== f.original_function ? f.function || '' : '',
     position: pos,
     inApp,
     lines: codeLines(f),

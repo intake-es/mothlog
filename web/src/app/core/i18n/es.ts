@@ -265,6 +265,7 @@ export const es = {
   'stack.in': 'en',
   'stack.code': 'Código de {file}',
   'stack.minified': 'Minificado: {location}',
+  'stack.minifiedIn': 'Minificado: {location} en {fn}',
   'stack.unknownFile': '(fichero desconocido)',
 
   'crumbs.none': 'Este evento no trae breadcrumbs.',

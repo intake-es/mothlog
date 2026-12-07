@@ -268,6 +268,7 @@ export const en: Record<Key, string> = {
   'stack.in': 'in',
   'stack.code': 'Code of {file}',
   'stack.minified': 'Minified: {location}',
+  'stack.minifiedIn': 'Minified: {location} in {fn}',
   'stack.unknownFile': '(unknown file)',
 
   'crumbs.none': 'This event has no breadcrumbs.',

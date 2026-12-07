@@ -148,7 +148,7 @@ func frameLocation(f *event.Frame, l lang.Lang) string {
 	if f.Line > 0 {
 		file += ":" + strconv.Itoa(f.Line)
 	}
-	if fn := oneLine(f.Function); fn != "" {
+	if fn := oneLine(f.FunctionName()); fn != "" {
 		return file + l.T(" in ", " en ") + fn
 	}
 	return file
