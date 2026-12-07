@@ -258,10 +258,16 @@ func TestUnhashedLocation(t *testing.T) {
 		"/srv/app/auth-middlewareV2.js":                          "/srv/app/auth-middlewareV2.js",
 		"/srv/app/lib/user-profile.js":                           "/srv/app/lib/user-profile.js",
 		"/srv/app/lib/api-v2.handler.js":                         "/srv/app/lib/api-v2.handler.js",
-		"https://app.example.com/assets/index-BxYzqWaE.js":       "https://app.example.com/assets/index.js",
-		"https://app.example.com/report-1a2b3c4d5e.js":           "https://app.example.com/report.js",
-		"/srv/app/handlers/pedidos_2024.py":                      "/srv/app/handlers/pedidos_2024.py",
-		"<anonymous>":                                            "<anonymous>",
+		"https://app.example.com/assets/chunk-Kdjwmqzb.js":       "https://app.example.com/assets/chunk.js",
+		"https://app.example.com/assets/index-Xvqtrzpl.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/index-xkcdQrst.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/assets/Checkout-Carousel.js":    "https://app.example.com/assets/Checkout-Carousel.js",
+		// Límite conocido: un hash de Rollup con forma de palabra se queda.
+		"https://app.example.com/assets/index-Bxyzqwae.js": "https://app.example.com/assets/index-Bxyzqwae.js",
+		"https://app.example.com/assets/index-BxYzqWaE.js": "https://app.example.com/assets/index.js",
+		"https://app.example.com/report-1a2b3c4d5e.js":     "https://app.example.com/report.js",
+		"/srv/app/handlers/pedidos_2024.py":                "/srv/app/handlers/pedidos_2024.py",
+		"<anonymous>":                                      "<anonymous>",
 	} {
 		if got := unhashedLocation(event.Frame{Filename: in}); got != want {
 			t.Errorf("unhashedLocation(%q) = %q, quiero %q", in, got, want)

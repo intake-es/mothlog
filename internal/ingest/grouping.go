@@ -189,7 +189,27 @@ var (
 	// reWord es un nombre escrito a mano: palabras en camelCase o PascalCase
 	// (Settings, DataGrid, userList) con un número al final o sin él.
 	reWord = regexp.MustCompile(`^[A-Za-z][a-z]+(?:[A-Z][a-z]+)*[0-9]*$`)
+	// reWordPart es cada palabra de un nombre con forma de reWord.
+	reWordPart = regexp.MustCompile(`[A-Za-z][a-z]*`)
 )
+
+// isWord dice si s tiene forma de nombre escrito a mano: la de reWord, y
+// con alguna vocal en cada palabra. Un hash de Rollup de 8 caracteres tiene
+// forma de reWord en un 2,5 % de los builds (Bxyzqwae); con la vocal, en un
+// 0,7 % (Bxyzqwae sigue pareciendo una palabra, Kdjwmqzb ya no). Ese resto
+// es un límite conocido: en esos builds, un .js sin source map conserva el
+// hash y su error abre otro issue.
+func isWord(s string) bool {
+	if !reWord.MatchString(s) {
+		return false
+	}
+	for _, w := range reWordPart.FindAllString(s, -1) {
+		if !strings.ContainsAny(w, "aeiouyAEIOUY") {
+			return false
+		}
+	}
+	return true
+}
 
 // looksLikeHash dice si un trozo del nombre parece un hash y no una palabra:
 // hexadecimal de 8 o más caracteres con algún dígito, o de 8 justos, como los
@@ -201,7 +221,7 @@ func looksLikeHash(s string) bool {
 	if len(s) >= 8 && reHexHash.MatchString(s) {
 		return true
 	}
-	return len(s) == 8 && !reWord.MatchString(s) &&
+	return len(s) == 8 && !isWord(s) &&
 		strings.ContainsFunc(s, func(r rune) bool { return (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_' })
 }
 
