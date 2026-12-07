@@ -2,10 +2,13 @@ package webhooks
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/intake-es/mothlog/internal/alert"
 	"github.com/intake-es/mothlog/internal/store"
 )
 
@@ -18,6 +21,7 @@ type linearPayload struct {
 		Identifier string `json:"identifier"`
 		URL        string `json:"url"`
 		State      *struct {
+			ID   string `json:"id"`
 			Name string `json:"name"`
 			Type string `json:"type"`
 		} `json:"state"`
@@ -86,7 +90,23 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, store.ProviderLinear, delivery, body, err)
 		return
 	}
-	category := store.LinearStateCategory(p.Data.State.Type)
+	// El cuerpo cuenta un cambio que puede ser viejo: llega desordenado o es un
+	// reintento. Con LINEAR_API_KEY se aplica el estado que la issue tiene ahora.
+	reported := alert.LinearIssueState{ID: p.Data.State.ID, Name: p.Data.State.Name, Type: p.Data.State.Type}
+	current := reported
+	if h.opts.LinearState != nil && len(links) > 0 {
+		current, err = h.opts.LinearState(ctx, p.Data.ID)
+		// Linear acaba de mandar el webhook de la issue: si su API dice que no
+		// existe, lo normal es que la clave no vea su equipo. Falla como los
+		// demás errores, con el aviso en el log, para que Linear lo reintente.
+		if errors.Is(err, alert.ErrLinearNotFound) {
+			err = fmt.Errorf("read the issue %s with LINEAR_API_KEY (can the key see its team?): %w", p.Data.ID, err)
+		}
+		if err != nil {
+			h.failed(w, r, store.ProviderLinear, delivery, body, err)
+			return
+		}
+	}
 	// Pasar de un estado abierto a otro (de «Todo» a «In Progress») no reabre:
 	// solo salir de uno completado o cancelado.
 	wasClosed := false
@@ -95,26 +115,30 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 			wasClosed = true
 		}
 	}
-	// Sin actor (una automatización de Linear), el cambio va a nombre de Linear.
+	// Sin actor (una automatización de Linear), el cambio va a nombre de
+	// Linear; y también si la issue ya no está en el estado de la entrega,
+	// porque entonces no se sabe quién la ha dejado así.
 	by := store.ExternalChange{Source: store.SourceLinear, Actor: &store.Actor{Name: "Linear", Kind: store.ActorUser}}
-	if p.Actor != nil && p.Actor.Name != "" {
+	if p.Actor != nil && p.Actor.Name != "" && sameLinearState(reported, current) {
 		by.Actor.Name = p.Actor.Name
 	}
 	for _, l := range links {
-		if err := h.st.SetLinkState(ctx, l.ID, category, p.Data.State.Name); err != nil {
+		if err := h.st.SetLinkState(ctx, l.ID, store.LinearStateCategory(current.Type), current.Name); err != nil {
 			h.failed(w, r, store.ProviderLinear, delivery, body, err)
 			return
 		}
-		status := ""
-		switch {
-		case category == store.LinkClosed:
-			status = "resolved"
-		case category == store.LinkCanceled:
-			status = "silenced"
-		case wasClosed || l.State == store.LinkClosed || l.State == store.LinkCanceled:
-			status = "open"
-		}
+		status := linearStatus(current, wasClosed, l)
+		// El eco de un cambio nuestro se reconoce por lo que cuenta la entrega,
+		// también cuando lo de ahora no cambia nada aquí: si no, se quedaría
+		// esperando y se tomaría por eco un cambio de verdad de después.
+		by.Reported = linearStatus(reported, wasClosed, l)
 		if status == "" {
+			if by.Reported != "" {
+				if _, err := h.st.ConsumeEcho(ctx, l.ID, by.Reported); err != nil {
+					h.failed(w, r, store.ProviderLinear, delivery, body, err)
+					return
+				}
+			}
 			continue
 		}
 		by.LinkID = l.ID
@@ -124,4 +148,26 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, "ok")
+}
+
+// linearStatus es el estado que toma el error enlazado por l con la issue de
+// Linear en s; vacío, ninguno. wasClosed: la entrega cuenta que salía de un
+// estado completado o cancelado.
+func linearStatus(s alert.LinearIssueState, wasClosed bool, l store.IssueLink) string {
+	switch category := store.LinearStateCategory(s.Type); {
+	case category == store.LinkClosed:
+		return "resolved"
+	case category == store.LinkCanceled:
+		return "silenced"
+	case wasClosed || l.State == store.LinkClosed || l.State == store.LinkCanceled:
+		return "open"
+	}
+	return ""
+}
+
+func sameLinearState(a, b alert.LinearIssueState) bool {
+	if a.ID != "" && b.ID != "" {
+		return a.ID == b.ID
+	}
+	return a.Name == b.Name && a.Type == b.Type
 }

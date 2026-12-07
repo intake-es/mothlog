@@ -201,6 +201,10 @@ type ExternalChange struct {
 	PullRequest bool
 	// LinkID es el enlace cuyo estado ha cambiado allí; 0 en los PRs.
 	LinkID int64
+	// Reported es el estado que cuenta la entrega cuando no es el que se
+	// aplica (el de la issue ahora en Linear): el eco de un cambio nuestro se
+	// busca con él. Vacío, con el que se aplica.
+	Reported string
 }
 
 // EchoWindow es cuánto se espera el webhook que provoca un envío de la cola;
@@ -233,10 +237,24 @@ func consumeEcho(ctx context.Context, tx db.Tx, linkID int64, status string) (bo
 	return tag.RowsAffected() == 1, nil
 }
 
+// ConsumeEcho da por llegado el webhook de uno de nuestros cambios a status
+// en el enlace, si lo hay pendiente, cuando la entrega no cambia nada aquí
+// (Linear ya está en otro estado). Dice si era un eco.
+func (s *Store) ConsumeEcho(ctx context.Context, linkID int64, status string) (bool, error) {
+	echo := false
+	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
+		var err error
+		echo, err = consumeEcho(ctx, tx, linkID, status)
+		return err
+	})
+	return echo, err
+}
+
 // ApplyExternalStatus pone el issue en status si su categoría es otra (un
 // issue en resolved_next ya está cerrado como uno en resolved) y lo apunta en
 // el historial con el origen y el autor de allí. Devuelve si lo ha cambiado.
-// resolved_next sin release en el último evento se queda en resolved.
+// resolved_next sin release en el último evento se queda en resolved. El eco
+// de un cambio nuestro (by.Reported o, sin él, status) no se aplica.
 func (s *Store) ApplyExternalStatus(ctx context.Context, id int64, status string, by ExternalChange) (bool, error) {
 	if by.Source != ProviderLinear && by.Source != ProviderGitHub {
 		return false, fmt.Errorf("%w: change source %q", ErrInvalid, by.Source)
@@ -251,7 +269,11 @@ func (s *Store) ApplyExternalStatus(ctx context.Context, id int64, status string
 		if err != nil {
 			return fmt.Errorf("read issue: %w", err)
 		}
-		if echo, err := consumeEcho(ctx, tx, by.LinkID, status); err != nil || echo {
+		reported := status
+		if by.Reported != "" {
+			reported = by.Reported
+		}
+		if echo, err := consumeEcho(ctx, tx, by.LinkID, reported); err != nil || echo {
 			return err
 		}
 		if StatusCategory(from) == StatusCategory(status) {

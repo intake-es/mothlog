@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/intake-es/mothlog/internal/alert"
 	"github.com/intake-es/mothlog/internal/store"
 )
 
@@ -43,8 +44,12 @@ type Options struct {
 	// LinearAPIKey y GitHubToken solo dicen, en Status, si se puede escribir allí.
 	LinearAPIKey bool
 	GitHubToken  bool
-	Now          func() time.Time
-	Log          *slog.Logger
+	// LinearState lee el estado en que está ahora una issue de Linear (con
+	// LINEAR_API_KEY): un cambio de estado de Linear aplica ese y no el del
+	// cuerpo, que puede ser viejo. nil, sin clave: se aplica el del cuerpo.
+	LinearState func(ctx context.Context, id string) (alert.LinearIssueState, error)
+	Now         func() time.Time
+	Log         *slog.Logger
 }
 
 type Handler struct {

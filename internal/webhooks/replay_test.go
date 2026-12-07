@@ -14,6 +14,7 @@ import (
 	"github.com/intake-es/mothlog/internal/store"
 	"github.com/intake-es/mothlog/internal/store/storetest"
 	"github.com/intake-es/mothlog/internal/webhooks"
+	"github.com/intake-es/mothlog/internal/webhooks/fakes"
 )
 
 // postText es post con la respuesta en texto.
@@ -93,6 +94,10 @@ func TestSignedBodyReplayedWithOtherDeliveryIsIgnored(t *testing.T) {
 
 	lin := w.linkOf(t, id, store.ProviderLinear, store.LinkIssue)
 	lurl := w.hooks.URL + webhooks.LinearPath
+	// La issue está en Done en Linear, como dice la entrega; su propio webhook no se entrega.
+	if err := w.linear.SetState(lin.ExternalID, "Done", fakes.LinearActor{ID: "u1", Name: "Intruso"}); err != nil {
+		t.Fatal(err)
+	}
 	fresh := linearBody(t, lin.ExternalID, time.Now())
 	sig := webhooks.Sign(linearSecret, fresh)
 	if code, msg := postText(t, lurl, map[string]string{"Linear-Signature": sig, "Linear-Delivery": "lin-1"}, fresh); code != 200 || msg != "ok" {

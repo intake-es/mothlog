@@ -95,6 +95,9 @@ func NewLinear(log *Log, apiKey, secret string) *Linear {
 func (l *Linear) Async()                { l.out.startAsync() }
 func (l *Linear) Flush() ([]int, error) { return l.out.Flush() }
 func (l *Linear) PendingWebhooks() int  { return l.out.Pending() }
+
+// ReverseWebhooks da la vuelta a los webhooks por entregar, como si llegaran desordenados.
+func (l *Linear) ReverseWebhooks() { l.out.reverse() }
 func (l *Linear) URL(identifier string) string {
 	return "https://linear.app/ejemplo/issue/" + identifier
 }

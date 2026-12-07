@@ -89,7 +89,7 @@ func (a *Alerter) syncOne(ctx context.Context) (bool, error) {
 			WHERE id = $1`, linkID, state, name); err != nil {
 			return false, err
 		}
-	case attempts >= MaxAttempts || errors.Is(sendErr, errGone) || errors.Is(sendErr, errLinearNotFound) || errors.Is(sendErr, errGitHubNotFound):
+	case attempts >= MaxAttempts || errors.Is(sendErr, errGone) || errors.Is(sendErr, ErrLinearNotFound) || errors.Is(sendErr, errGitHubNotFound):
 		a.log.ErrorContext(ctx, "status change abandoned", "link", link.Identifier, "issue", link.IssueID, "err", sendErr)
 		if _, err := tx.Exec(ctx, `UPDATE issue_link_sync SET attempts = $2, failed_at = $3, last_error = $4 WHERE id = $1`,
 			id, attempts, now, sendErr.Error()); err != nil {

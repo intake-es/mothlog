@@ -229,10 +229,14 @@ func serve(ctx context.Context, cfg config, log *slog.Logger, ln net.Listener) e
 	envelopes := ingest.NewHandler(db, ingester, ingest.NewRateLimiter(cfg.RateLimitPerMinute), drops, log).
 		WithCheckIns(monitors).WithMetrics(met)
 
-	hooks := webhooks.New(db, webhooks.Options{
+	hookOpts := webhooks.Options{
 		LinearSecret: cfg.LinearWebhookSecret, GitHubSecret: cfg.GitHubWebhookSecret, PublicURL: cfg.PublicURL,
 		LinearAPIKey: cfg.Alerts.LinearAPIKey != "", GitHubToken: cfg.Alerts.GitHubToken != "", Log: log,
-	})
+	}
+	if cfg.Alerts.LinearAPIKey != "" {
+		hookOpts.LinearState = alerts.LinearIssueState
+	}
+	hooks := webhooks.New(db, hookOpts)
 	register := []func(*http.ServeMux){maps.Register, auth.Register, hooks.Register}
 	if met != nil {
 		register = append(register, met.Register(cfg.MetricsToken))
