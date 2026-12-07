@@ -406,6 +406,16 @@ func writeHistory(b *strings.Builder, h []store.HistoryEntry, keep int, st style
 			} else {
 				fmt.Fprintf(b, tr("- %s, %s %s: assigned %s\n", "- %s, %s %s: asignó a %s\n"), ts(e.At), actor(e.Author, st), source, actor(e.Assignee, st))
 			}
+		case "link_missing":
+			ref := ""
+			if e.Link != nil {
+				ref = e.Link.Identifier
+				if ref == "" {
+					ref = e.Link.ExternalID
+				}
+			}
+			fmt.Fprintf(b, tr("- %s, Mothlog couldn't find the Linear issue %s: it was deleted or the API key can't see its team, so changes made there aren't applied\n",
+				"- %s, Mothlog no encontró en Linear la issue %s: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica\n"), ts(e.At), st.text(ref))
 		default:
 			fmt.Fprintf(b, "- %s, %s %s: %s → %s", ts(e.At), actor(e.Author, st), source, e.From, e.To)
 			if e.Release != nil {

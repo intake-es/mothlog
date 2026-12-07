@@ -76,8 +76,9 @@ type Comment struct {
 
 // HistoryEntry es un comentario (Type "comment"), un cambio de estado
 // ("status"), una asignación ("assignment"), una issue de Linear o GitHub
-// creada a mano ("link"), una fusión ("merge") o una separación ("unmerge")
-// del historial de un issue.
+// creada a mano ("link"), una issue de Linear que Linear dice no encontrar
+// ("link_missing"), una fusión ("merge") o una separación ("unmerge") del
+// historial de un issue.
 type HistoryEntry struct {
 	Type string    `json:"type"`
 	ID   int64     `json:"id"`
@@ -98,7 +99,7 @@ type HistoryEntry struct {
 	// desasignar) y quién lo llevaba.
 	Assignee *Actor `json:"assignee,omitempty"`
 	Previous *Actor `json:"previous,omitempty"`
-	// Link, en las issues creadas a mano.
+	// Link, en las issues creadas a mano y en las que Linear no encuentra.
 	Link *IssueLink `json:"link,omitempty"`
 	// Fingerprint, OtherIssueID y OtherTitle, en las fusiones y separaciones:
 	// la huella y el otro issue, el absorbido o el que sale o del que sale.
@@ -253,9 +254,47 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 			out = append(out, HistoryEntry{Type: "link", ID: l.ID, At: l.CreatedAt, Author: l.Author, Link: &l})
 		}
 	}
+	missing, err := s.missingLinks(ctx, issueID, links)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, missing...)
 	slices.SortStableFunc(out, func(a, b HistoryEntry) int { return a.At.Compare(b.At) })
 	if out == nil {
 		out = []HistoryEntry{}
+	}
+	return out, nil
+}
+
+// missingLinks son las entradas de los enlaces de links cuya issue Linear dijo
+// no encontrar, sin autor: lo apunta Mothlog.
+func (s *Store) missingLinks(ctx context.Context, issueID int64, links []IssueLink) ([]HistoryEntry, error) {
+	if len(links) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, missing_at FROM issue_links WHERE issue_id = $1 AND missing_at IS NOT NULL`, issueID)
+	if err != nil {
+		return nil, fmt.Errorf("read missing links: %w", err)
+	}
+	type missing struct {
+		id int64
+		at time.Time
+	}
+	found, err := db.CollectRows(rows, func(r db.CollectableRow) (missing, error) {
+		var m missing
+		return m, r.Scan(&m.id, &m.at)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read missing links: %w", err)
+	}
+	var out []HistoryEntry
+	for _, m := range found {
+		for _, l := range links {
+			if l.ID == m.id {
+				l := l
+				out = append(out, HistoryEntry{Type: "link_missing", ID: l.ID, At: m.at, Link: &l})
+			}
+		}
 	}
 	return out, nil
 }

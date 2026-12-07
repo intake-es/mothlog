@@ -99,6 +99,10 @@ export class History {
       let system = '';
       if (!entry.author && entry.source === 'deploy') {
         system = this.t('history.deployed', { release: entry.release ?? '—' });
+      } else if (entry.type === 'link_missing') {
+        system = this.t('history.linkMissing', {
+          issue: entry.link?.identifier || entry.link?.external_id || '—',
+        });
       } else if (!entry.author && entry.source === 'ingest') {
         system = entry.release
           ? this.t('history.regressed', { release: entry.release })
@@ -113,13 +117,15 @@ export class History {
           ? STATUS_ICON[entry.to]
           : entry.type === 'link'
             ? 'kanban'
-            : entry.type === 'merge'
-              ? 'arrows-merge'
-              : entry.type === 'unmerge'
-                ? 'arrows-split'
-                : entry.type === 'assignment' && !entry.assignee
-                  ? 'user-circle-dashed'
-                  : 'user',
+            : entry.type === 'link_missing'
+              ? 'warning-circle'
+              : entry.type === 'merge'
+                ? 'arrows-merge'
+                : entry.type === 'unmerge'
+                  ? 'arrows-split'
+                  : entry.type === 'assignment' && !entry.assignee
+                    ? 'user-circle-dashed'
+                    : 'user',
         system,
         source: source ? this.t(source) : '',
         comment,

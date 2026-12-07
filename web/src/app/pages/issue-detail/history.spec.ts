@@ -147,6 +147,38 @@ describe('History', () => {
     expect(fixture.nativeElement.querySelector('.item__line .sp-badge')).toBeNull();
   });
 
+  it('apunta como Mothlog que Linear no encuentra la issue enlazada, en los dos idiomas', async () => {
+    const fixture = await render([
+      {
+        type: 'link_missing',
+        id: 7,
+        at: minutesAgo(5),
+        author: null,
+        link: {
+          id: 7,
+          issue_id: 5,
+          provider: 'linear',
+          kind: 'issue',
+          external_id: 'lin-1',
+          identifier: 'ERR-1',
+          url: 'https://linear.app/example/issue/ERR-1',
+          state: 'open',
+          state_name: 'Todo',
+          created_at: minutesAgo(60),
+          updated_at: minutesAgo(5),
+        },
+      },
+    ]);
+    expect(lines(fixture.nativeElement)[0]).toMatch(
+      /^Mothlog no encontró en Linear la issue ERR-1: se borró o la clave de la API no ve su equipo, así que lo que cambie allí no se aplica hace 5 min/,
+    );
+    lang.set('en');
+    fixture.detectChanges();
+    expect(lines(fixture.nativeElement)[0]).toMatch(
+      /^Mothlog couldn’t find the Linear issue ERR-1: it was deleted or the API key can’t see its team/,
+    );
+  });
+
   it('pinta los comentarios y los cambios de estado, del más viejo al más nuevo', async () => {
     const fixture = await render();
     const el: HTMLElement = fixture.nativeElement;
