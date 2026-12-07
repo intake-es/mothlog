@@ -3,6 +3,7 @@ package webhooks
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -95,9 +96,11 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 	current := reported
 	if h.opts.LinearState != nil && len(links) > 0 {
 		current, err = h.opts.LinearState(ctx, p.Data.ID)
+		// Linear acaba de mandar el webhook de la issue: si su API dice que no
+		// existe, lo normal es que la clave no vea su equipo. Falla como los
+		// demás errores, con el aviso en el log, para que Linear lo reintente.
 		if errors.Is(err, alert.ErrLinearNotFound) {
-			reply(w, http.StatusOK, "not in Linear")
-			return
+			err = fmt.Errorf("read the issue %s with LINEAR_API_KEY (can the key see its team?): %w", p.Data.ID, err)
 		}
 		if err != nil {
 			h.failed(w, r, store.ProviderLinear, delivery, body, err)
