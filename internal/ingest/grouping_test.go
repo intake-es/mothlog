@@ -252,6 +252,14 @@ func TestUnhashedLocation(t *testing.T) {
 		"https://app.example.com/main.min.js":                    "https://app.example.com/main.min.js",
 		"https://app.example.com/my-component.js":                "https://app.example.com/my-component.js",
 		"https://app.example.com/vendor-react.js":                "https://app.example.com/vendor-react.js",
+		"https://app.example.com/app-Dashboard.js":               "https://app.example.com/app-Dashboard.js",
+		"https://app.example.com/user-Settings.js":               "https://app.example.com/user-Settings.js",
+		"https://app.example.com/grid-DataGrid.js":               "https://app.example.com/grid-DataGrid.js",
+		"/srv/app/auth-middlewareV2.js":                          "/srv/app/auth-middlewareV2.js",
+		"/srv/app/lib/user-profile.js":                           "/srv/app/lib/user-profile.js",
+		"/srv/app/lib/api-v2.handler.js":                         "/srv/app/lib/api-v2.handler.js",
+		"https://app.example.com/assets/index-BxYzqWaE.js":       "https://app.example.com/assets/index.js",
+		"https://app.example.com/report-1a2b3c4d5e.js":           "https://app.example.com/report.js",
 		"/srv/app/handlers/pedidos_2024.py":                      "/srv/app/handlers/pedidos_2024.py",
 		"<anonymous>":                                            "<anonymous>",
 	} {
@@ -283,10 +291,10 @@ func TestGroupVersion2(t *testing.T) {
 		t.Errorf("la versión 1 no tiene anteriores: %+v", v1)
 	}
 
-	// Un fotograma traducido agrupa por el fichero original y el nombre del mapa.
+	// Un fotograma traducido agrupa por el fichero original y la función original.
 	mapped := func(bundle, fn, name string) *event.Event {
 		return &event.Event{Exceptions: []event.Exception{{Type: "TypeError", Frames: []event.Frame{{
-			Filename: "src/carrito.ts", Function: fn, MappedName: name, Line: 7, InApp: ptr(true),
+			Filename: "src/carrito.ts", Function: fn, OriginalFunction: name, Line: 7, InApp: ptr(true),
 			Minified: &event.Position{Filename: "https://app.example.com/" + bundle, Line: 1, Column: 383},
 		}}}}}
 	}

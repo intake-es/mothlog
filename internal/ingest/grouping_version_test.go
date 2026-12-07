@@ -82,7 +82,7 @@ func TestBrowserErrorAcrossBuildsIsOneIssue(t *testing.T) {
 	// que da el mapa; Function sigue siendo el minificado de su build.
 	var mapped int
 	for _, f := range ev.Exceptions[0].Frames {
-		t.Logf("build-2: %s %q -> %s %q", f.Filename, f.Function, frameOrigin(f), f.MappedName)
+		t.Logf("build-2: %s %q -> %s %q", f.Filename, f.Function, frameOrigin(f), f.OriginalFunction)
 		if f.Minified != nil {
 			mapped++
 		}

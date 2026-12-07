@@ -247,20 +247,21 @@ func (im *Importer) issue(ctx context.Context, p apiProject, projectID int64, is
 	status, fixedIn, resolvedIn := mapStatus(is, newest.Release)
 	g := ingest.Group(newest)
 	in := store.ImportedIssue{
-		ExternalID:      string(is.ID),
-		Fingerprint:     g.Fingerprint,
-		GroupingVersion: g.Version,
-		Title:           string(is.Title),
-		Culprit:         string(is.Culprit),
-		Type:            string(is.Metadata.Type),
-		Level:           string(is.Level),
-		Status:          status,
-		FixedIn:         fixedIn,
-		ResolvedIn:      resolvedIn,
-		Count:           int64(is.Count),
-		UserCount:       int64(is.UserCount),
-		FirstSeen:       is.FirstSeen.Time,
-		LastSeen:        is.LastSeen.Time,
+		ExternalID:           string(is.ID),
+		Fingerprint:          g.Fingerprint,
+		GroupingVersion:      g.Version,
+		PreviousFingerprints: g.Previous,
+		Title:                string(is.Title),
+		Culprit:              string(is.Culprit),
+		Type:                 string(is.Metadata.Type),
+		Level:                string(is.Level),
+		Status:               status,
+		FixedIn:              fixedIn,
+		ResolvedIn:           resolvedIn,
+		Count:                int64(is.Count),
+		UserCount:            int64(is.UserCount),
+		FirstSeen:            is.FirstSeen.Time,
+		LastSeen:             is.LastSeen.Time,
 	}
 	for _, ev := range evs {
 		if in.FirstSeen.IsZero() || ev.Timestamp.Before(in.FirstSeen) {

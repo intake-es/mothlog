@@ -252,12 +252,15 @@ type ImportedIssue struct {
 	// Fingerprint es la huella que le daría la ingesta a su último evento;
 	// vacía si no se puede sacar.
 	Fingerprint string `json:"-"`
-	// GroupingVersion es la versión de la agrupación que dio Fingerprint.
-	GroupingVersion int    `json:"-"`
-	Title           string `json:"title"`
-	Culprit         string `json:"culprit"`
-	Type            string `json:"type"`
-	Level           string `json:"level"`
+	// GroupingVersion es la versión de la agrupación que dio Fingerprint, y
+	// PreviousFingerprints las huellas de las versiones anteriores, con las
+	// que la ingesta también busca el issue.
+	GroupingVersion      int      `json:"-"`
+	PreviousFingerprints []string `json:"-"`
+	Title                string   `json:"title"`
+	Culprit              string   `json:"culprit"`
+	Type                 string   `json:"type"`
+	Level                string   `json:"level"`
 	// Status es open, resolved, resolved_next o silenced. FixedIn es la
 	// release en la que se resolvió y ResolvedIn, con resolved_next, la del
 	// último evento.
@@ -349,20 +352,20 @@ func (s *Store) ImportIssue(ctx context.Context, o Origin, projectID int64, in I
 			}
 			fp = current
 		}
-		switch in.Fingerprint {
-		case "":
+		if in.Fingerprint == "" {
 			res.NotGrouped = "it has no event to take the fingerprint from"
-		case current:
-			res.Grouped = true
-		default:
-			var other int64
-			err := tx.QueryRow(ctx, `SELECT id FROM issues WHERE project_id = $1 AND fingerprint = $2`,
-				projectID, in.Fingerprint).Scan(&other)
+		} else {
+			// Como la ingesta: el issue de la huella actual y, si no hay, el de
+			// la primera versión anterior que tenga uno. Si es otro, los
+			// eventos nuevos irían a él.
+			other, err := findByFingerprints(ctx, tx, projectID, in.Fingerprints())
 			switch {
-			case errors.Is(err, db.ErrNoRows):
-				fp, res.Grouped = in.Fingerprint, true
 			case err != nil:
-				return fmt.Errorf("find fingerprint: %w", err)
+				return err
+			case other == 0:
+				fp, res.Grouped = in.Fingerprint, true
+			case other == res.ID:
+				res.Grouped = true
 			default:
 				res.NotGrouped = fmt.Sprintf("its fingerprint already belongs to issue %d", other)
 			}
@@ -375,6 +378,27 @@ func (s *Store) ImportIssue(ctx context.Context, o Origin, projectID int64, in I
 		return updateImportedIssue(ctx, tx, o, in, old, fp, dry, &res)
 	})
 	return res, err
+}
+
+// Fingerprints son las huellas con las que la ingesta buscaría el issue, en orden.
+func (i ImportedIssue) Fingerprints() []string {
+	return append([]string{i.Fingerprint}, i.PreviousFingerprints...)
+}
+
+// findByFingerprints es el id del issue de la primera huella que tenga uno, o 0.
+func findByFingerprints(ctx context.Context, tx db.Tx, projectID int64, fps []string) (int64, error) {
+	for _, fp := range fps {
+		var id int64
+		err := tx.QueryRow(ctx, `SELECT id FROM issues WHERE project_id = $1 AND fingerprint = $2`, projectID, fp).Scan(&id)
+		if errors.Is(err, db.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("find fingerprint: %w", err)
+		}
+		return id, nil
+	}
+	return 0, nil
 }
 
 // groupingVersion es la versión de agrupación de un issue importado con la

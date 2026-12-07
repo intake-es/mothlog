@@ -105,6 +105,11 @@ func New(st Store, log *slog.Logger, opts Options) *Service {
 // evento. Lo que no se puede traducir se queda como estaba: nunca devuelve error.
 // Traduce como mucho maxEnrichedFrames fotogramas, los más internos, y lee
 // cada mapa una vez por evento.
+//
+// La función original de un fotograma traducido es, como en Sentry, el nombre
+// que da el mapa al token donde el fotograma que lo llama hace la llamada: la
+// posición del propio fotograma apunta a lo que él llama, no a su nombre. Sin
+// fotograma que lo llame traducido, o sin nombre en el mapa, se queda vacía.
 func (s *Service) Enrich(ctx context.Context, projectID int64, ev *event.Event) error {
 	if ev == nil {
 		return nil
@@ -116,9 +121,17 @@ func (s *Service) Enrich(ctx context.Context, projectID int64, ev *event.Event) 
 	b := &budget{frames: maxEnrichedFrames, context: maxContextBytes, seen: map[key]*Map{}}
 	for i := len(ev.Exceptions) - 1; i >= 0 && b.frames > 0; i-- {
 		frames := ev.Exceptions[i].Frames
+		// tokens[j] es el nombre en la posición del fotograma j, si se tradujo.
+		tokens := make([]*string, len(frames))
 		for j := len(frames) - 1; j >= 0 && b.frames > 0; j-- {
-			if s.enrichFrame(ctx, projectID, ev, ids, b, &frames[j]) {
+			if s.enrichFrame(ctx, projectID, ev, ids, b, &frames[j], &tokens[j]) {
 				b.frames--
+			}
+		}
+		// Los fotogramas van del más externo al más interno: el j lo llama el j-1.
+		for j := range frames {
+			if tokens[j] != nil && j > 0 && tokens[j-1] != nil {
+				frames[j].OriginalFunction = *tokens[j-1]
 			}
 		}
 	}
@@ -142,8 +155,9 @@ func (b *budget) load(ctx context.Context, s *Service, k key) *Map {
 	return m
 }
 
-// enrichFrame traduce f si puede; dice si ha buscado algún mapa.
-func (s *Service) enrichFrame(ctx context.Context, projectID int64, ev *event.Event, ids map[string]string, b *budget, f *event.Frame) bool {
+// enrichFrame traduce f si puede, y entonces deja en token el nombre que da
+// el mapa a su posición; dice si ha buscado algún mapa.
+func (s *Service) enrichFrame(ctx context.Context, projectID int64, ev *event.Event, ids map[string]string, b *budget, f *event.Frame, token **string) bool {
 	if f.Minified != nil || f.Line <= 0 {
 		return false
 	}
@@ -178,7 +192,7 @@ func (s *Service) enrichFrame(ctx context.Context, projectID int64, ev *event.Ev
 	f.Minified = &event.Position{Filename: minified, Line: f.Line, Column: f.Column}
 	f.Filename = orig.Source
 	f.AbsPath = orig.Source
-	f.MappedName = orig.Name
+	*token = &orig.Name
 	f.Line = orig.Line + 1
 	f.Column = orig.Column + 1
 	inApp := !strings.HasPrefix(orig.Source, "node_modules/") && !strings.Contains(orig.Source, "/node_modules/")

@@ -19,7 +19,7 @@ const maxTitle = 200
 //   - 1: fichero (o módulo) y función de cada fotograma tal como llegan; una
 //     excepción sin fotogramas, por su tipo.
 //   - 2: en los fotogramas traducidos con un source map, el fichero original y
-//     el nombre que da el mapa; sin mapa, el nombre del bundle sin su hash; una
+//     la función original que da el mapa; sin mapa, el nombre del bundle sin su hash; una
 //     excepción sin fotogramas, por su tipo y su mensaje normalizado.
 //
 // Al cambiar el algoritmo se sube la versión y se deja la anterior como
@@ -138,7 +138,7 @@ func defaultFingerprint(ev *event.Event, version int) string {
 	}
 	for _, f := range frames {
 		if f.Minified != nil {
-			parts = append(parts, f.Filename, f.MappedName)
+			parts = append(parts, f.Filename, f.OriginalFunction)
 		} else {
 			parts = append(parts, unhashedLocation(f), f.Function)
 		}
@@ -183,10 +183,26 @@ func unhashedLocation(f event.Frame) string {
 	return dir + base
 }
 
+var (
+	// reHexHash es un hash hexadecimal con algún dígito, como el de webpack.
+	reHexHash = regexp.MustCompile(`^[0-9a-f]*[0-9][0-9a-f]*$`)
+	// reWord es un nombre escrito a mano: palabras en camelCase o PascalCase
+	// (Settings, DataGrid, userList) con un número al final o sin él.
+	reWord = regexp.MustCompile(`^[A-Za-z][a-z]+(?:[A-Z][a-z]+)*[0-9]*$`)
+)
+
 // looksLikeHash dice si un trozo del nombre parece un hash y no una palabra:
-// lleva algún dígito o alguna mayúscula.
+// hexadecimal de 8 o más caracteres con algún dígito, o de 8 justos, como los
+// de esbuild y Rollup, con alguna mayúscula, dígito, - o _ y sin forma de
+// palabra. Así Settings, DataGrid o middlewareV2 se quedan en el nombre.
+// Un nombre de 8 mayúsculas (SETTINGS) se toma por hash: los de esbuild son
+// así sin dígitos en uno de cada cinco builds.
 func looksLikeHash(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool { return (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') })
+	if len(s) >= 8 && reHexHash.MatchString(s) {
+		return true
+	}
+	return len(s) == 8 && !reWord.MatchString(s) &&
+		strings.ContainsFunc(s, func(r rune) bool { return (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_' })
 }
 
 // groupingFrames son los fotogramas in_app, o todos si no hay ninguno.
