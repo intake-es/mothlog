@@ -428,8 +428,34 @@ describe('IssueListPage', () => {
       );
       expect(badges).toEqual(['Abierto', 'Silenciado']);
       expect(el.querySelector('app-confirm-dialog .targets__note')?.textContent).toContain(
-        'Sus estados no coinciden: el error que quede pasará a abierto.',
+        'Sus estados, o las releases en que se resolvieron, no coinciden: el error que quede pasará a abierto.',
       );
+    });
+
+    it('resueltos con despliegues de releases distintas, el diálogo también avisa', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved', fixed_in_release: 'web@1.0.0' }),
+        issue({ id: 2, count: 40, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog .targets__note')?.textContent).toContain(
+        'no coinciden: el error que quede pasará a abierto.',
+      );
+    });
+
+    it('resueltos con el despliegue de la misma release, no avisa', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+        issue({ id: 2, count: 40, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog .targets__note')).toBeNull();
     });
   });
 

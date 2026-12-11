@@ -57,11 +57,11 @@ func addMergeTools(s *mcp.Server, st *store.Store, actor func(context.Context) *
 		Name:        "merge_issues",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), OpenWorldHint: new(false)},
 		Description: tr("Merges one or more issues into issue_id, the one that stays: their events, counts, tags, users, comments and Linear and GitHub links move to it, the merged issues disappear, "+
-			"and future events with their fingerprints also go to it. If their statuses differ, the one that stays ends up open. Their ids lead to the one that stays. "+
+			"and future events with their fingerprints also go to it. If their statuses, or the releases they were resolved in, differ, the one that stays ends up open. Their ids lead to the one that stays. "+
 			"Their status, assignee and status and assignment history are kept and come back with unmerge_issue. It is recorded in the history of issue_id with your token's name. "+
 			"Use it when several issues are the same failure, for example the ones get_related_issues shows; unmerge_issue undoes it fingerprint by fingerprint. Returns the issue that stays.",
 			"Fusiona uno o más issues en issue_id, el que queda: sus eventos, recuentos, etiquetas, usuarios, comentarios y enlaces a Linear y GitHub pasan a él, los fusionados desaparecen, "+
-				"y los eventos futuros con sus huellas también van a él. Si sus estados no coinciden, el que queda pasa a abierto. Sus ids llevan al que queda. "+
+				"y los eventos futuros con sus huellas también van a él. Si sus estados, o las releases en que se resolvieron, no coinciden, el que queda pasa a abierto. Sus ids llevan al que queda. "+
 				"Su estado, su asignación y su historial de estados y asignaciones se guardan y vuelven con unmerge_issue. Queda en el historial de issue_id con el nombre de tu token. "+
 				"Úsala cuando varios issues son el mismo fallo, por ejemplo los que enseña get_related_issues; unmerge_issue lo deshace huella a huella. Devuelve el issue que queda."),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mergeIn) (*mcp.CallToolResult, any, error) {

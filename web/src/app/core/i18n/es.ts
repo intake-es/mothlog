@@ -989,7 +989,8 @@ export const es = {
   'merge.title': '¿Fusionar el #{id} en este error?',
   'merge.text':
     'Sus eventos, recuentos, etiquetas, usuarios, comentarios, enlaces y avisos pendientes pasan a este, y también sus eventos futuros. El #{id} desaparece; si luego lo separas, recupera su estado, su asignación y su historial de los dos, pero sus comentarios y enlaces se quedan aquí y los contadores de las reglas de aviso empiezan de cero.',
-  'merge.statuses': 'Sus estados no coinciden: el error que quede pasará a abierto.',
+  'merge.statuses':
+    'Sus estados, o las releases en que se resolvieron, no coinciden: el error que quede pasará a abierto.',
   'merge.confirm': 'Fusionar',
   'merge.busy': 'Fusionando…',
   'merge.cancel': 'Cancelar',

@@ -392,7 +392,7 @@ func writeHistory(b *strings.Builder, h []store.HistoryEntry, keep int, st style
 				"- %s, %s %s: fusionó en este el issue %d (%s, huella %s)"),
 				ts(e.At), actor(e.Author, st), source, e.OtherIssueID, st.text(e.OtherTitle), codeSpan(e.Fingerprint))
 			if e.From != "" && e.To != "" {
-				fmt.Fprintf(b, tr("; their statuses differed, so it went from %s to %s", "; sus estados no coincidían y pasó de %s a %s"),
+				fmt.Fprintf(b, tr("; their statuses, or the releases they were resolved in, differed, so it went from %s to %s", "; sus estados, o las releases en que se resolvieron, no coincidían y pasó de %s a %s"),
 					e.From, e.To)
 			}
 			b.WriteString("\n")

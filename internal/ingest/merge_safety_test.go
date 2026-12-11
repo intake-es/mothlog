@@ -604,3 +604,146 @@ func TestMergeReopeningIsAStatusChange(t *testing.T) {
 		t.Errorf("resueltos tras resolverlo otra vez: %d, quiero 1", n)
 	}
 }
+
+// Dos resueltos en releases distintas no son el mismo estado: el que queda
+// pasa a abierto. Si no, un evento del absorbido en una release que está
+// entre las dos reabriría el que queda con una regresión falsa (o se
+// escondería, al revés). En la misma release, o resueltos a mano, siguen
+// resueltos.
+func TestMergeResolvedInOtherReleases(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	rel := func(v string) *string {
+		if v == "" {
+			return nil
+		}
+		return &v
+	}
+	for _, c := range []struct {
+		name, status, target, source string
+		want                         string
+		// regress: el evento en 1.1 sí reabre el que queda, como habría
+		// reabierto los dos.
+		regress bool
+	}{
+		{"resueltos con el despliegue de 1.0 y de 1.2", "resolved", "web@1.0.0", "web@1.2.0", "open", false},
+		{"resueltos con el despliegue de 1.2 y de 1.0", "resolved", "web@1.2.0", "web@1.0.0", "open", false},
+		{"en la siguiente de 1.0 y de 1.2", "resolved_next", "web@1.0.0", "web@1.2.0", "open", false},
+		{"en la siguiente de 1.2 y de 1.0", "resolved_next", "web@1.2.0", "web@1.0.0", "open", false},
+		{"los dos con el despliegue de 1.2", "resolved", "web@1.2.0", "web@1.2.0", "resolved", false},
+		{"los dos en la siguiente de 1.2", "resolved_next", "web@1.2.0", "web@1.2.0", "resolved_next", false},
+		{"los dos a mano", "resolved", "", "", "resolved", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newBatchEnv(t, now)
+			at := func(m int) time.Time { return now.Add(time.Duration(m-60) * time.Minute) }
+			target := e.issueOf(t, tracedEvent("exception", "", "", "u1", at(1)))
+			source := e.issueOf(t, tracedEvent("service log", "", "", "u2", at(2)))
+			for _, x := range []struct {
+				id      int64
+				release string
+			}{{target, c.target}, {source, c.source}} {
+				resolvedIn, fixedIn := rel(x.release), rel(x.release)
+				if c.status == "resolved" {
+					// Resuelto a mano o con un despliegue: la release que
+					// apunta al resolverse no decide nada.
+					resolvedIn = rel("web@0." + fmt.Sprint(x.id) + ".0")
+				} else {
+					fixedIn = nil
+				}
+				if _, err := e.s.Pool().Exec(ctx, `UPDATE issues SET status = $2, resolved_in_release = $3, fixed_in_release = $4,
+					resolved_at = $5 WHERE id = $1`, x.id, c.status, resolvedIn, fixedIn, at(3)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			merged, err := e.s.MergeIssues(ctx, target, []int64{source}, byAna)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if merged.Status != c.want {
+				t.Fatalf("estado tras fusionar: %s, quiero %s", merged.Status, c.want)
+			}
+			// Un evento del absorbido en 1.1, entre las dos releases, no es
+			// una regresión del que queda; resueltos a mano, sí.
+			ev := tracedEvent("service log", "", "", "u3", at(4))
+			ev.Release = "web@1.1.0"
+			res, errs := e.oneByOne(t, []*event.Event{ev}, DefaultLimits())
+			if errs[0] != nil || res[0].IssueID != target || (res[0].Outcome == Regressed) != c.regress {
+				t.Fatalf("evento del absorbido en 1.1: %+v, %v", res[0], errs[0])
+			}
+			want := c.want
+			if c.regress {
+				want = "open"
+			}
+			if s := statusOf(t, e, target); s != want {
+				t.Errorf("estado tras el evento: %s, quiero %s", s, want)
+			}
+		})
+	}
+}
+
+// Al separar, un usuario se queda en el issue que queda si lo tenía ya al
+// fusionarse la huella, aunque la retención haya borrado los eventos suyos
+// en que salía; también si lo comparte con otra huella que sigue fusionada.
+// Los que solo trajo la huella separada, antes o después de fusionarse, se
+// van con ella.
+func TestUnmergeKeepsUsersOfPurgedEvents(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	e := newBatchEnv(t, now)
+	days := func(n int) time.Time { return now.Add(-time.Duration(n) * 24 * time.Hour) }
+	// El que queda: u1 en un evento que borrará la retención, y u3.
+	target := e.issueOf(t, tracedEvent("exception", "", "", "u1", days(20)))
+	e.issueOf(t, tracedEvent("exception", "", "", "u3", now.Add(-3*time.Hour)))
+	// El que se separará: u1 y u2.
+	source := e.issueOf(t, tracedEvent("service log", "", "", "u1", now.Add(-2*time.Hour)))
+	e.issueOf(t, tracedEvent("service log", "", "", "u2", now.Add(-2*time.Hour)))
+	// Otro que sigue fusionado: u2, en un evento que borrará la retención.
+	other := e.issueOf(t, tracedEvent("worker log", "", "", "u2", days(15)))
+	if _, err := e.s.MergeIssues(ctx, target, []int64{source}, byAna); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.MergeIssues(ctx, target, []int64{other}, byAna); err != nil {
+		t.Fatal(err)
+	}
+	sourceFP := ""
+	fps, err := e.s.MergedFingerprints(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fps {
+		if f.OriginIssueID == source {
+			sourceFP = f.Fingerprint
+		}
+	}
+	// u4 llega después de fusionar, solo con la huella que se separará.
+	e.issueOf(t, tracedEvent("service log", "", "", "u4", now.Add(-time.Hour)))
+	if got := countsOf(t, e.s, target).users; got != 4 {
+		t.Fatalf("usuarios tras fusionar: %d, quiero 4", got)
+	}
+	if _, err := e.s.Pool().Exec(ctx, `DELETE FROM events WHERE occurred_at < $1`, days(7)); err != nil {
+		t.Fatal(err)
+	}
+	split, err := e.s.UnmergeIssue(ctx, target, sourceFP, byAna, tagsOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Quedan u1 (lo tenía antes de fusionar), u2 (de la otra huella) y u3.
+	if got := countsOf(t, e.s, target).users; got != 3 {
+		t.Errorf("usuarios del que queda: %d, quiero 3", got)
+	}
+	if got := countRows(t, e.s, `SELECT count(*) FROM issue_users WHERE issue_id = $1`, target); got != 3 {
+		t.Errorf("issue_users del que queda: %d, quiero 3", got)
+	}
+	if got := countsOf(t, e.s, split.ID).users; got != 3 {
+		t.Errorf("usuarios del separado: %d, quiero 3 (u1, u2 y u4)", got)
+	}
+	// Al separar la otra, sin eventos guardados, su usuario compartido se
+	// queda: sale en los eventos del que queda que ya borró la retención.
+	if _, err := e.s.UnmergeIssue(ctx, target, onlyFingerprint(t, e, target), byAna, tagsOf); err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(t, e.s, `SELECT count(*) FROM issue_fingerprint_users`); got != 0 {
+		t.Errorf("quedan %d usuarios compartidos de huellas ya separadas", got)
+	}
+}

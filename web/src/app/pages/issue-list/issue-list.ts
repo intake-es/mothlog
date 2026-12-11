@@ -17,6 +17,7 @@ import {
   apiError,
   type Issue,
   type IssueSort,
+  mergeState,
   type Project,
   queryError,
 } from '../../core/api';
@@ -185,9 +186,12 @@ export class IssueListPage {
     return list.length >= 2 && list.every((i) => i.project_id === list[0].project_id);
   });
   protected readonly mergeOpen = signal(false);
-  /** Al fusionar, si no coinciden los estados, el que queda pasa a abierto. */
+  /**
+   * Al fusionar, si no coinciden los estados, o las releases en que se
+   * resolvieron, el que queda pasa a abierto.
+   */
   protected readonly mergeStatusesDiffer = computed(
-    () => new Set(this.selectedIssues().map((i) => i.status)).size > 1,
+    () => new Set(this.selectedIssues().map(mergeState)).size > 1,
   );
   protected readonly splitOpen = signal(false);
   protected readonly splitTitle = computed(() =>

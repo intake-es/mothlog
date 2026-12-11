@@ -15,8 +15,10 @@ import { forkJoin, type Subscription } from 'rxjs';
 import {
   Api,
   apiError,
+  type Issue,
   type IssueStatus,
   type MergedFingerprint,
+  mergeState,
   type RelatedIssues as Related,
   type RelatedIssue,
 } from '../../core/api';
@@ -45,7 +47,7 @@ interface MergedRow {
 
 /** Lo que se va a confirmar: fusionar un relacionado aquí o separar una huella. */
 type Pending =
-  | { kind: 'merge'; id: number; status: IssueStatus }
+  | { kind: 'merge'; id: number; state: string }
   | { kind: 'split'; id: number; fingerprint: string };
 
 /**
@@ -64,6 +66,9 @@ export class RelatedIssues {
   readonly issueId = input.required<number>();
   /** El estado de este error: si el del que se fusiona no coincide, queda abierto. */
   readonly status = input<IssueStatus>('open');
+  /** Las releases en que se resolvió este error, que también tienen que coincidir. */
+  readonly resolvedIn = input<string | null | undefined>(null);
+  readonly fixedIn = input<string | null | undefined>(null);
   /** Cambia cuando el detalle cambia, para volver a pedirlos. */
   readonly version = input(0);
   /** Tras fusionar o separar: el detalle y el historial ya no valen. */
@@ -126,7 +131,12 @@ export class RelatedIssues {
       ? {
           heading: this.t('merge.title', p),
           text:
-            c.status === this.status()
+            c.state ===
+            mergeState({
+              status: this.status(),
+              resolved_in_release: this.resolvedIn() ?? null,
+              fixed_in_release: this.fixedIn(),
+            })
               ? this.t('merge.text', p)
               : `${this.t('merge.text', p)} ${this.t('merge.statuses')}`,
           confirm: this.t('merge.confirm'),
@@ -170,6 +180,10 @@ export class RelatedIssues {
   protected retry(): void {
     this.loading.set(true);
     this.load(this.issueId());
+  }
+
+  protected askMerge(i: Issue): void {
+    this.ask({ kind: 'merge', id: i.id, state: mergeState(i) });
   }
 
   protected ask(p: Pending): void {

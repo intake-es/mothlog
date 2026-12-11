@@ -136,7 +136,21 @@ describe('RelatedIssues', () => {
     expect(dialog.textContent).toContain('sus comentarios y enlaces se quedan aquí');
     expect(dialog.textContent).toContain('los contadores de las reglas de aviso empiezan de cero');
     expect(dialog.textContent).toContain(
-      'Sus estados no coinciden: el error que quede pasará a abierto.',
+      'Sus estados, o las releases en que se resolvieron, no coinciden: el error que quede pasará a abierto.',
+    );
+  });
+
+  it('con el mismo estado pero resuelto en otra release, también avisa', async () => {
+    const { fixture, el } = await render([
+      related({ status: 'resolved_next', resolved_in_release: 'web@1.2.0' }),
+    ]);
+    fixture.componentRef.setInput('status', 'resolved_next');
+    fixture.componentRef.setInput('resolvedIn', 'web@1.0.0');
+    fixture.detectChanges();
+    button(el, 'Fusionar aquí').click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-confirm-dialog')?.textContent).toContain(
+      'no coinciden: el error que quede pasará a abierto.',
     );
   });
 
@@ -146,9 +160,7 @@ describe('RelatedIssues', () => {
     fixture.detectChanges();
     button(el, 'Fusionar aquí').click();
     fixture.detectChanges();
-    expect(el.querySelector('app-confirm-dialog')?.textContent).not.toContain(
-      'Sus estados no coinciden',
-    );
+    expect(el.querySelector('app-confirm-dialog')?.textContent).not.toContain('no coinciden');
   });
 
   it('cada huella fusionada enseña el estado con el que volverá al separarla', async () => {

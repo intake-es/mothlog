@@ -35,7 +35,7 @@
             class="btn rel__action"
             [attr.aria-label]="t('related.mergeLabel', { id: r.issue.id })"
             [attr.title]="t('related.mergeLabel', { id: r.issue.id })"
-            (click)="ask({ kind: 'merge', id: r.issue.id, status: r.issue.status })"
+            (click)="askMerge(r.issue)"
           >
             <svg appIcon="arrows-merge"></svg>
             {{ t('related.merge') }}

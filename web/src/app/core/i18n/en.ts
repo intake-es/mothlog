@@ -989,7 +989,8 @@ export const en: Record<Key, string> = {
   'merge.title': 'Merge #{id} into this error?',
   'merge.text':
     'Its events, counts, tags, users, comments, links and pending alerts move here, and so do its future events. #{id} disappears; if you split it off later, it gets back its status, its assignee and the history of both, but its comments and links stay here and its alert rule counters start over.',
-  'merge.statuses': 'Their statuses differ, so the error that stays will be open.',
+  'merge.statuses':
+    'Their statuses, or the releases they were resolved in, differ, so the error that stays will be open.',
   'merge.confirm': 'Merge',
   'merge.busy': 'Merging…',
   'merge.cancel': 'Cancel',

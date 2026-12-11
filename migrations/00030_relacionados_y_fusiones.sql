@@ -56,6 +56,17 @@ CREATE TABLE issue_fingerprints (
 CREATE INDEX issue_fingerprints_issue_idx ON issue_fingerprints (issue_id);
 CREATE UNIQUE INDEX issue_fingerprints_origin_idx ON issue_fingerprints (origin_issue_id);
 
+-- Los usuarios que el issue que quedó ya tenía cuando se fusionó la huella
+-- y que la huella también traía. Al separarla se quedan en él aunque la
+-- retención haya borrado los eventos suyos en que salían.
+CREATE TABLE issue_fingerprint_users (
+    project_id  bigint NOT NULL,
+    fingerprint text NOT NULL,
+    user_hash   bytea NOT NULL,
+    PRIMARY KEY (project_id, fingerprint, user_hash),
+    FOREIGN KEY (project_id, fingerprint) REFERENCES issue_fingerprints (project_id, fingerprint) ON DELETE CASCADE
+);
+
 -- Fusiones y separaciones, para el historial: quién, desde dónde y con qué
 -- otro issue. from_status y to_status, si el estado del issue cambió con ella.
 CREATE TABLE issue_merges (
@@ -115,6 +126,7 @@ BEGIN
     END LOOP;
 END $$;
 -- +goose StatementEnd
+DROP TABLE issue_fingerprint_users;
 DROP TABLE issue_merges;
 DROP TABLE issue_fingerprints;
 ALTER TABLE issue_assignment_changes DROP COLUMN merged_fingerprint;

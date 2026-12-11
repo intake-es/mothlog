@@ -109,7 +109,7 @@ curl -s https://errors.example.com/mcp \
 | `assign_issue` | assign an error: `"assignee": "me"` for oneself, a login, another token's name, or empty to unassign; idempotent | no |
 | `add_comment` | comment in Markdown | no |
 | `set_issue_status` | `resolved_next`, `resolved`, `silenced` or `open`, with an optional `comment` attached to the change; idempotent | no |
-| `merge_issues` | merge issues into the one that stays, open if their statuses differ; marked destructive, so the client asks before | no |
+| `merge_issues` | merge issues into the one that stays, open if their statuses, or the releases they were resolved in, differ; marked destructive, so the client asks before | no |
 | `unmerge_issue` | split a merged fingerprint off into an issue of its own | no |
 
 The read tools take `environment`, like the API. The server sends the workflow below in its instructions, so a client that reads them needs nothing else. Tool descriptions and instructions are in the language of `DEFAULT_LANGUAGE`.

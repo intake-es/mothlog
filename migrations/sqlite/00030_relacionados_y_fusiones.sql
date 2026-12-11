@@ -63,6 +63,14 @@ CREATE TABLE issue_fingerprints (
 CREATE INDEX issue_fingerprints_issue_idx ON issue_fingerprints (issue_id);
 CREATE UNIQUE INDEX issue_fingerprints_origin_idx ON issue_fingerprints (origin_issue_id);
 
+CREATE TABLE issue_fingerprint_users (
+    project_id  INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    user_hash   BLOB NOT NULL,
+    PRIMARY KEY (project_id, fingerprint, user_hash),
+    FOREIGN KEY (project_id, fingerprint) REFERENCES issue_fingerprints (project_id, fingerprint) ON DELETE CASCADE
+) STRICT;
+
 CREATE TABLE issue_merges (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     issue_id       INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
@@ -82,6 +90,7 @@ CREATE TABLE issue_merges (
 CREATE INDEX issue_merges_issue_idx ON issue_merges (issue_id, created_at);
 
 -- +goose Down
+DROP TABLE issue_fingerprint_users;
 DROP TABLE issue_merges;
 DROP TABLE issue_fingerprints;
 ALTER TABLE issue_assignment_changes DROP COLUMN merged_fingerprint;

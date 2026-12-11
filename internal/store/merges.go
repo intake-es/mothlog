@@ -188,16 +188,32 @@ func (m mergeIssue) ownFirst() time.Time {
 }
 
 // mergedStatus es el estado del issue que queda: el suyo si todos tienen el
-// mismo y, si no, abierto. Así fusionar nunca esconde un error que estaba
-// abierto (en uno silenciado o resuelto) ni hace que los eventos de uno
-// silenciado reabran como regresión uno resuelto.
+// mismo, y resueltos también en la misma release, y, si no, abierto. Así
+// fusionar nunca esconde un error que estaba abierto (en uno silenciado o
+// resuelto) ni hace que los eventos de uno silenciado reabran como regresión
+// uno resuelto; ni, con dos resueltos en releases distintas, que los eventos
+// de uno reabran el otro con una regresión falsa o que se escondan los que
+// habrían reabierto el absorbido.
 func mergedStatus(issues []mergeIssue, target mergeIssue) string {
 	for _, m := range issues {
-		if m.status != target.status {
+		if m.status != target.status || !equalPtr(m.reopenRelease(), target.reopenRelease()) {
 			return "open"
 		}
 	}
 	return target.status
+}
+
+// reopenRelease es la release con la que ReopenTransition decide si un evento
+// reabre el issue: fixed_in_release si está resuelto (sin ella, a mano,
+// cualquier evento lo reabre) y resolved_in_release en resolved_next.
+func (m mergeIssue) reopenRelease() *string {
+	switch m.status {
+	case "resolved":
+		return m.fixedIn
+	case "resolved_next":
+		return m.resolvedIn
+	}
+	return nil
 }
 
 // statusMove es el cambio de estado que trae una fusión o una separación;
@@ -217,7 +233,8 @@ func (c statusMove) args() (*string, *string) {
 // lleguen con ellas irán a target. Su historial de estados y asignaciones, su
 // estado y su asignado se guardan con su huella, sin salir en target, y
 // vuelven al separarla. Los issues absorbidos se borran; su id lleva a target
-// (ResolveIssueID). Si los estados no coinciden, target queda abierto. Cada
+// (ResolveIssueID). Si los estados no coinciden, o las releases en que se
+// resolvieron (mergedStatus), target queda abierto. Cada
 // uno queda en el historial de target con quién lo fusionó. Devuelve target.
 func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, by MergeChange) (Issue, error) {
 	if err := validMergeChange(by); err != nil {
@@ -333,6 +350,12 @@ func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by M
 				src.firstRelease, max(src.count-ofMerged, 0), src.ownFirst(), src.lastSeen, src.status, src.resolvedIn, src.fixedIn,
 				src.resolvedAt, src.assignee, src.assigneeKind, src.assigneeTokenID, src.assignedAt}},
 		{"move merged fingerprints", `UPDATE issue_fingerprints SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
+		// Los usuarios que ya tenía t: al separar la huella se quedan en t
+		// aunque la retención haya borrado los eventos en que salían.
+		{"keep shared users", `
+			INSERT INTO issue_fingerprint_users (project_id, fingerprint, user_hash)
+			SELECT $3, $4, a.user_hash FROM issue_users a JOIN issue_users b ON b.issue_id = $2 AND b.user_hash = a.user_hash
+			WHERE a.issue_id = $1`, []any{src.id, t.id, src.projectID, src.fingerprint}},
 		{"move events", `UPDATE events SET issue_id = $2, fingerprint = COALESCE(fingerprint, $3) WHERE issue_id = $1`,
 			[]any{src.id, t.id, src.fingerprint}},
 		{"move stats", `
@@ -424,7 +447,9 @@ type statCount struct {
 // regresión, si le llegó después un evento que lo habría reabierto). Los recuentos por release y
 // entorno, las etiquetas y los usuarios del nuevo salen de sus eventos
 // guardados (tags da las etiquetas como la ingesta) y se restan del otro; los
-// de eventos que ya borró la retención se quedan en el otro. Queda en el
+// de eventos que ya borró la retención se quedan en el otro, y un usuario solo
+// se quita del otro si no sale en sus eventos guardados ni lo tenía ya al
+// fusionarse una de sus huellas. Queda en el
 // historial de los dos. Devuelve el issue nuevo.
 func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by MergeChange, tags TagsFunc) (Issue, error) {
 	if err := validMergeChange(by); err != nil {
@@ -500,6 +525,14 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		if err := tx.QueryRow(ctx, `INSERT INTO issues (`+cols+`)`+override+` VALUES (`+vals+`) RETURNING id`, args...).Scan(&newID); err != nil {
 			return fmt.Errorf("create split issue: %w", err)
 		}
+		shared, err := sharedUsers(ctx, tx, `SELECT user_hash FROM issue_fingerprint_users WHERE project_id = $1 AND fingerprint = $2`,
+			t.projectID, fp)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM issue_fingerprint_users WHERE project_id = $1 AND fingerprint = $2`, t.projectID, fp); err != nil {
+			return fmt.Errorf("forget merged fingerprint: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2`, t.projectID, fp); err != nil {
 			return fmt.Errorf("forget merged fingerprint: %w", err)
 		}
@@ -539,7 +572,7 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		if err := splitTags(ctx, tx, t.id, newID, agg.tags); err != nil {
 			return err
 		}
-		removed, err := splitUsers(ctx, tx, t.id, newID, agg.users)
+		removed, err := splitUsers(ctx, tx, t.id, newID, agg.users, shared)
 		if err != nil {
 			return err
 		}
@@ -791,14 +824,41 @@ func splitTags(ctx context.Context, tx db.Tx, from, to int64, tags map[TagPair]*
 	return nil
 }
 
+// sharedUsers lee los user_hash que da query.
+func sharedUsers(ctx context.Context, tx db.Tx, query string, args ...any) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("read shared users: %w", err)
+	}
+	out := map[string]bool{}
+	var h []byte
+	if err := db.ForEachRow(rows, []any{&h}, func() error {
+		out[string(h)] = true
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("read shared users: %w", err)
+	}
+	return out, nil
+}
+
 // splitUsers da al issue nuevo los usuarios de sus eventos y quita del otro
-// los que ya no salen en ninguno de sus eventos guardados. Devuelve cuántos ha quitado.
-func splitUsers(ctx context.Context, tx db.Tx, from, to int64, users map[string]bool) (int64, error) {
+// los que ya no salen en ninguno de sus eventos guardados, salvo los que el
+// otro ya tenía al fusionarse la huella (shared) o alguna de las que siguen
+// fusionadas en él: esos pueden estar en eventos que ya borró la retención.
+// Devuelve cuántos ha quitado.
+func splitUsers(ctx context.Context, tx db.Tx, from, to int64, users, shared map[string]bool) (int64, error) {
 	if len(users) == 0 {
 		return 0, nil
 	}
 	d := tx.Dialect()
 	key, err := LoadUserHashKey(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	others, err := sharedUsers(ctx, tx, `
+		SELECT DISTINCT u.user_hash FROM issue_fingerprint_users u
+		JOIN issue_fingerprints f ON f.project_id = u.project_id AND f.fingerprint = u.fingerprint
+		WHERE f.issue_id = $1`, from)
 	if err != nil {
 		return 0, err
 	}
@@ -818,7 +878,7 @@ func splitUsers(ctx context.Context, tx db.Tx, from, to int64, users map[string]
 	var ids []int64
 	for h := range users {
 		all, ids = append(all, []byte(h)), append(ids, to)
-		if !remaining[h] {
+		if !remaining[h] && !shared[h] && !others[h] {
 			gone = append(gone, []byte(h))
 		}
 	}

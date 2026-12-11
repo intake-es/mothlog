@@ -44,6 +44,23 @@ export interface Issue {
   daily?: DayCount[];
 }
 
+/**
+ * Lo que tiene que coincidir para que fusionar no reabra: el estado y, si
+ * está resuelto, la release con que se decide si un evento lo reabre (la del
+ * despliegue que lo resolvió o, en resolved_next, la que tenía al resolverse).
+ */
+export function mergeState(
+  i: Pick<Issue, 'status' | 'resolved_in_release' | 'fixed_in_release'>,
+): string {
+  switch (i.status) {
+    case 'resolved':
+      return `resolved ${i.fixed_in_release ?? ''}`;
+    case 'resolved_next':
+      return `resolved_next ${i.resolved_in_release ?? ''}`;
+  }
+  return i.status;
+}
+
 /** Una persona (por su login) o un token a quien se asigna un error. */
 export interface Assignee {
   name: string;
