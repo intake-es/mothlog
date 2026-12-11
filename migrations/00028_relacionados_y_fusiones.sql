@@ -76,7 +76,45 @@ CREATE TABLE issue_merges (
 );
 CREATE INDEX issue_merges_issue_idx ON issue_merges (issue_id, created_at);
 
+-- El cambio de estado que provoca fusionar (el que queda se reabre si los
+-- estados no coincidían) va con origen merge. Como en la 00021, la condición
+-- se amplía sobre la que haya, y su comentario, la de antes de la 00021, se
+-- conserva para la bajada de aquella.
+-- +goose StatementBegin
+DO $$
+DECLARE
+    c record;
+BEGIN
+    FOR c IN
+        SELECT conname, pg_get_constraintdef(oid) AS def, obj_description(oid, 'pg_constraint') AS note FROM pg_constraint
+        WHERE conrelid = 'issue_status_changes'::regclass AND conname = 'issue_status_changes_source_check'
+    LOOP
+        EXECUTE format('ALTER TABLE issue_status_changes DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (source = ''merge'' OR %s)',
+            c.conname, c.conname, substring(c.def FROM 7));
+        EXECUTE format('COMMENT ON CONSTRAINT %I ON issue_status_changes IS %L', c.conname, c.note);
+    END LOOP;
+END $$;
+-- +goose StatementEnd
+
 -- +goose Down
+DELETE FROM issue_status_changes WHERE source = 'merge';
+-- La condición vuelve a la de la 00021: import sobre la de su comentario.
+-- +goose StatementBegin
+DO $$
+DECLARE
+    c record;
+BEGIN
+    FOR c IN
+        SELECT conname, obj_description(oid, 'pg_constraint') AS note FROM pg_constraint
+        WHERE conrelid = 'issue_status_changes'::regclass AND conname = 'issue_status_changes_source_check'
+            AND obj_description(oid, 'pg_constraint') LIKE 'CHECK %'
+    LOOP
+        EXECUTE format('ALTER TABLE issue_status_changes DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (source = ''import'' OR %s)',
+            c.conname, c.conname, substring(c.note FROM 7));
+        EXECUTE format('COMMENT ON CONSTRAINT %I ON issue_status_changes IS %L', c.conname, c.note);
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 DROP TABLE issue_merges;
 DROP TABLE issue_fingerprints;
 ALTER TABLE issue_assignment_changes DROP COLUMN merged_fingerprint;

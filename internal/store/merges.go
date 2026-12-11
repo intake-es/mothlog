@@ -14,6 +14,10 @@ import (
 // SourceCLI es la línea de órdenes, que fusiona y separa sin autor.
 const SourceCLI = "cli"
 
+// SourceMerge es el origen del cambio de estado que provoca fusionar: el que
+// queda se reabre si los estados no coincidían.
+const SourceMerge = "merge"
+
 var mergeSources = []string{SourceUI, SourceAPI, SourceMCP, SourceCLI}
 
 // MaxMerge es cuántos issues se pueden fusionar de una vez en otro.
@@ -283,8 +287,13 @@ func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, 
 			return fmt.Errorf("update merged issue: %w", err)
 		}
 		if status != t.status {
+			// Como cualquier cambio de estado, con quien fusionó; el historial lo
+			// enseña en la entrada de la fusión.
+			if err := recordStatusChange(ctx, tx, t.id, by.Actor, SourceMerge, t.status, status, nil, nil); err != nil {
+				return err
+			}
 			// Como una regresión: las issues de Linear y GitHub se reabren.
-			return enqueueSync(ctx, tx, t.id, status, "merge")
+			return enqueueSync(ctx, tx, t.id, status, SourceMerge)
 		}
 		return nil
 	})
@@ -575,7 +584,8 @@ type reopening struct {
 // la misma regla que la ingesta (ReopenTransition): mira sus eventos
 // guardados recibidos desde que se resolvió, por orden de llegada. Como en la
 // ingesta, el evento que estrena una release (la vio por primera vez al
-// llegar, y es el primero de la huella con ella) no la cuenta como posterior
+// llegar, y es el primero del proyecto con ella, no solo de la huella: en un
+// lote la puede estrenar el evento de otro issue) no la cuenta como posterior
 // si no se lee como versión. Si la retención ya los borró, solo se sabe si se
 // resolvió a mano sin release, que cualquier evento reabre: basta con que se
 // viera después. nil si no.
@@ -584,7 +594,15 @@ func reopenedWhileMerged(ctx context.Context, tx db.Tx, issueID, projectID int64
 		return nil, nil
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT COALESCE(e.release, ''), e.received_at, CASE WHEN r.first_seen >= e.received_at THEN 1 ELSE 0 END
+		SELECT COALESCE(e.release, ''), e.received_at,
+			-- Solo lo mira para el que llegó cuando se vio la release: los otros
+			-- eventos que pudieron estrenarla llegaron entre esa hora y la suya.
+			CASE WHEN r.first_seen >= e.received_at THEN
+				CASE WHEN NOT EXISTS (SELECT 1 FROM events o
+					WHERE o.project_id = $4 AND o.release = e.release
+						AND o.received_at >= r.first_seen AND o.received_at <= e.received_at
+						AND (o.received_at < e.received_at OR o.id < e.id)) THEN 1 ELSE 0 END
+			ELSE 0 END
 		FROM events e LEFT JOIN releases r ON r.project_id = $4 AND r.version = e.release
 		WHERE e.issue_id = $1 AND e.fingerprint = $2 AND e.received_at > $3
 		ORDER BY e.received_at, e.id`, issueID, fp, *m.resolvedAt, projectID)

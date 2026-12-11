@@ -183,7 +183,12 @@ func (s *Store) DigestTotals(ctx context.Context, projectID int64, start, end ti
 		SELECT count(DISTINCT c.issue_id) FROM issue_status_changes c JOIN issues i ON i.id = c.issue_id
 		WHERE i.project_id = $1 AND c.merged_fingerprint IS NULL
 			AND c.to_status IN ('resolved', 'resolved_next') AND c.from_status NOT IN ('resolved', 'resolved_next')
-			AND c.created_at >= $2 AND c.created_at < $3`, projectID, start, end).Scan(&t.Resolved)
+			AND c.created_at >= $2 AND c.created_at < $3
+			-- Una fusión que lo reabrió después en el periodo deshace la resolución:
+			-- era el mismo error que uno activo.
+			AND NOT EXISTS (SELECT 1 FROM issue_status_changes x
+				WHERE x.issue_id = c.issue_id AND x.source = 'merge' AND x.merged_fingerprint IS NULL
+					AND x.created_at >= c.created_at AND x.id > c.id AND x.created_at < $3)`, projectID, start, end).Scan(&t.Resolved)
 	if err != nil {
 		return t, fmt.Errorf("digest resolved: %w", err)
 	}

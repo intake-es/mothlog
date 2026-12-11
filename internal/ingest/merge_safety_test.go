@@ -106,17 +106,23 @@ func TestUnmergeGivesBackItsStatus(t *testing.T) {
 		name   string
 		source string
 		late   []string // las releases de los eventos que llegan fusionados
-		want   string
+		// othersFirst: cada uno llega en un lote detrás del de otro issue con
+		// su misma release, que es el que la estrena.
+		othersFirst bool
+		want        string
 	}{
-		{"silenciado", "silenced", []string{"web@1.0.0"}, "silenced"},
-		{"resuelto sin eventos después", "resolved", nil, "resolved"},
-		{"resuelto con eventos después", "resolved", []string{"web@1.0.0"}, "open"},
-		{"resuelto en la siguiente, evento de la misma release", "resolved_next", []string{"web@1.0.0"}, "resolved_next"},
-		{"resuelto en la siguiente, evento de una release posterior", "resolved_next", []string{"web@1.1.0"}, "open"},
+		{"silenciado", "silenced", []string{"web@1.0.0"}, false, "silenced"},
+		{"resuelto sin eventos después", "resolved", nil, false, "resolved"},
+		{"resuelto con eventos después", "resolved", []string{"web@1.0.0"}, false, "open"},
+		{"resuelto en la siguiente, evento de la misma release", "resolved_next", []string{"web@1.0.0"}, false, "resolved_next"},
+		{"resuelto en la siguiente, evento de una release posterior", "resolved_next", []string{"web@1.1.0"}, false, "open"},
 		// Un SHA no se lee como versión: el evento que lo estrena puede ser de
 		// un cliente que no ha actualizado, y no reabre; el siguiente, sí.
-		{"resuelto en la siguiente, evento que estrena un SHA", "resolved_next", []string{"c0ffee1"}, "resolved_next"},
-		{"resuelto en la siguiente, segundo evento del SHA", "resolved_next", []string{"c0ffee1", "c0ffee1"}, "open"},
+		{"resuelto en la siguiente, evento que estrena un SHA", "resolved_next", []string{"c0ffee1"}, false, "resolved_next"},
+		{"resuelto en la siguiente, segundo evento del SHA", "resolved_next", []string{"c0ffee1", "c0ffee1"}, false, "open"},
+		// En el mismo lote, el SHA lo estrena el evento de otro issue: para la
+		// ingesta, el de la huella ya no lo estrena y la reabre.
+		{"resuelto en la siguiente, SHA estrenado por otro issue del lote", "resolved_next", []string{"c0ffee1"}, true, "open"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Los dos llegan hace tres horas, y con ellos su release.
@@ -141,8 +147,17 @@ func TestUnmergeGivesBackItsStatus(t *testing.T) {
 			for i, rel := range c.late {
 				late := tracedEvent("service log", "", "", fmt.Sprintf("u%d", 3+i), arrived.Add(-time.Minute))
 				late.Release = rel
-				if _, errs := e.oneByOne(t, []*event.Event{late}, DefaultLimits()); errs[0] != nil {
-					t.Fatal(errs[0])
+				evs := []*event.Event{late}
+				if c.othersFirst {
+					other := tracedEvent("another worker", "", "", "u9", arrived.Add(-2*time.Minute))
+					other.Release = rel
+					evs = []*event.Event{other, late}
+				}
+				_, errs := e.together(t, evs, DefaultLimits())
+				for _, err := range errs {
+					if err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			e.in.now = func() time.Time { return now }
@@ -525,5 +540,67 @@ func TestRelatedNeedsAnActiveSpan(t *testing.T) {
 	d := e.issueOf(t, withTrace("request D", `,"origin":"auto.http"`))
 	if got := relatedIDs(t, e.s, c); len(got) != 1 || got[0] != d {
 		t.Errorf("relacionados con un span activo: %v, quiero %d", got, d)
+	}
+}
+
+// Cuando fusionar reabre el issue que queda, el cambio de estado se apunta
+// como cualquier otro, con origen merge y quien fusionó: el resumen no cuenta
+// como resuelto en el periodo lo que una fusión reabrió después, y el
+// historial lo enseña una vez, en la fusión.
+func TestMergeReopeningIsAStatusChange(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	e := newBatchEnv(t, now)
+	target := e.issueOf(t, tracedEvent("exception", "", "", "u1", now.Add(-time.Hour)))
+	source := e.issueOf(t, tracedEvent("service log", "", "", "u2", now.Add(-time.Hour)))
+	setStatus(t, e, target, "resolved")
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	resolved := func() int64 {
+		t.Helper()
+		tot, err := e.s.DigestTotals(ctx, 1, start, end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tot.Resolved
+	}
+	if n := resolved(); n != 1 {
+		t.Fatalf("resueltos antes de fusionar: %d, quiero 1", n)
+	}
+	if _, err := e.s.MergeIssues(ctx, target, []int64{source}, byAna); err != nil {
+		t.Fatal(err)
+	}
+	var author, src, from, to string
+	if err := e.s.Pool().QueryRow(ctx, `
+		SELECT COALESCE(author, ''), source, from_status, to_status FROM issue_status_changes
+		WHERE issue_id = $1 AND merged_fingerprint IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, target).
+		Scan(&author, &src, &from, &to); err != nil {
+		t.Fatal(err)
+	}
+	if author != "ana" || src != store.SourceMerge || from != "resolved" || to != "open" {
+		t.Errorf("cambio de estado al fusionar: %s %s %s → %s; quiero ana merge resolved → open", author, src, from, to)
+	}
+	if n := resolved(); n != 0 {
+		t.Errorf("resueltos tras reabrirlo al fusionar: %d, quiero 0", n)
+	}
+	h, err := e.s.History(ctx, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reopened int
+	for _, x := range h {
+		if x.From == "resolved" && x.To == "open" {
+			reopened++
+			if x.Type != "merge" || x.Author == nil || x.Author.Name != "ana" {
+				t.Errorf("la reapertura sale como %+v; quiero la fusión de ana", x)
+			}
+		}
+	}
+	if reopened != 1 {
+		t.Errorf("el historial enseña la reapertura %d veces, quiero 1: %+v", reopened, h)
+	}
+	// Resuelto otra vez después, vuelve a contar.
+	setStatus(t, e, target, "resolved")
+	if n := resolved(); n != 1 {
+		t.Errorf("resueltos tras resolverlo otra vez: %d, quiero 1", n)
 	}
 }

@@ -4,7 +4,35 @@ ALTER TABLE events ADD COLUMN trace_id TEXT;
 ALTER TABLE events ADD COLUMN span_id TEXT;
 ALTER TABLE events ADD COLUMN fingerprint TEXT;
 ALTER TABLE issues ADD COLUMN own_first_seen INTEGER;
-ALTER TABLE issue_status_changes ADD COLUMN merged_fingerprint TEXT;
+-- El historial de estados lleva merged_fingerprint, y el cambio de estado que
+-- provoca fusionar va con origen merge. SQLite no cambia una condición sin
+-- rehacer la tabla: se rehace con las mismas filas y los mismos índices.
+CREATE TABLE issue_status_changes_new (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    issue_id           INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
+    author             TEXT,
+    author_kind        TEXT CHECK (author_kind IN ('user', 'token')),
+    source             TEXT NOT NULL
+        CHECK (source IN ('ui', 'api', 'mcp', 'ingest', 'deploy', 'linear', 'github', 'import', 'merge')),
+    from_status        TEXT NOT NULL,
+    to_status          TEXT NOT NULL,
+    release            TEXT,
+    comment_id         INTEGER REFERENCES issue_comments (id) ON DELETE SET NULL,
+    created_at         INTEGER NOT NULL DEFAULT (now()),
+    author_via         TEXT,
+    merged_fingerprint TEXT,
+    CHECK ((author IS NULL) = (author_kind IS NULL))
+) STRICT;
+INSERT INTO issue_status_changes_new (id, issue_id, author, author_kind, source, from_status, to_status, release, comment_id,
+    created_at, author_via, merged_fingerprint)
+SELECT id, issue_id, author, author_kind, source, from_status, to_status, release, comment_id,
+    created_at, author_via, NULL
+FROM issue_status_changes;
+DROP TABLE issue_status_changes;
+ALTER TABLE issue_status_changes_new RENAME TO issue_status_changes;
+CREATE INDEX issue_status_changes_issue_idx ON issue_status_changes (issue_id, created_at);
+CREATE INDEX issue_status_changes_comment_idx ON issue_status_changes (comment_id) WHERE comment_id IS NOT NULL;
+
 ALTER TABLE issue_assignment_changes ADD COLUMN merged_fingerprint TEXT;
 
 CREATE TABLE issue_fingerprints (
@@ -57,7 +85,31 @@ CREATE INDEX issue_merges_issue_idx ON issue_merges (issue_id, created_at);
 DROP TABLE issue_merges;
 DROP TABLE issue_fingerprints;
 ALTER TABLE issue_assignment_changes DROP COLUMN merged_fingerprint;
-ALTER TABLE issue_status_changes DROP COLUMN merged_fingerprint;
+DELETE FROM issue_status_changes WHERE source = 'merge';
+CREATE TABLE issue_status_changes_new (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    issue_id           INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
+    author             TEXT,
+    author_kind        TEXT CHECK (author_kind IN ('user', 'token')),
+    source             TEXT NOT NULL
+        CHECK (source IN ('ui', 'api', 'mcp', 'ingest', 'deploy', 'linear', 'github', 'import')),
+    from_status        TEXT NOT NULL,
+    to_status          TEXT NOT NULL,
+    release            TEXT,
+    comment_id         INTEGER REFERENCES issue_comments (id) ON DELETE SET NULL,
+    created_at         INTEGER NOT NULL DEFAULT (now()),
+    author_via         TEXT,
+    CHECK ((author IS NULL) = (author_kind IS NULL))
+) STRICT;
+INSERT INTO issue_status_changes_new (id, issue_id, author, author_kind, source, from_status, to_status, release, comment_id,
+    created_at, author_via)
+SELECT id, issue_id, author, author_kind, source, from_status, to_status, release, comment_id,
+    created_at, author_via
+FROM issue_status_changes;
+DROP TABLE issue_status_changes;
+ALTER TABLE issue_status_changes_new RENAME TO issue_status_changes;
+CREATE INDEX issue_status_changes_issue_idx ON issue_status_changes (issue_id, created_at);
+CREATE INDEX issue_status_changes_comment_idx ON issue_status_changes (comment_id) WHERE comment_id IS NOT NULL;
 ALTER TABLE issues DROP COLUMN own_first_seen;
 ALTER TABLE events DROP COLUMN fingerprint;
 ALTER TABLE events DROP COLUMN span_id;

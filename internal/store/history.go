@@ -196,6 +196,8 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 			m.id, m.author, m.author_kind, m.author_via, m.body, m.created_at
 		FROM issue_status_changes c LEFT JOIN issue_comments m ON m.id = c.comment_id
 		WHERE c.issue_id = $1 AND c.merged_fingerprint IS NULL
+			-- El que provoca una fusión sale en la entrada de la fusión, con su de y su a.
+			AND c.source <> 'merge'
 		UNION ALL
 		SELECT 'comment', m.id, m.created_at, m.author, m.author_kind, m.author_via, m.body, '', '', '', NULL,
 			NULL, NULL, NULL, NULL, NULL, NULL
