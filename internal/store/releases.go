@@ -633,3 +633,48 @@ func TrackEventsQuery(d db.Dialect, ts []TrackedEvents) (string, []any) {
 			regressed_at = COALESCE(EXCLUDED.regressed_at, issue_stats.regressed_at)`,
 		[]any{issues, projects, releases, envs, first, last, counts, regressed}
 }
+
+// ReopenTransition da el estado del issue tras llegarle un evento y si es una
+// regresión. Resuelto a mano, cualquier evento lo reabre. En resolved_next,
+// uno de una release posterior a la que tenía al resolverse; resuelto con el
+// despliegue de fixedIn, uno de esa release o de una posterior. Sin release
+// no se sabe y no lo reabre. cmp compara dos releases como
+// CompareReleases: por su número si se leen como versiones; si no, por
+// cuándo se vieron, y entonces la release que crea el propio evento
+// (newRelease) no cuenta como posterior, porque puede ser la de un cliente que
+// no ha actualizado; una que no está en la tabla, sí.
+func ReopenTransition(status, resolvedIn, fixedIn, release string, newRelease bool,
+	cmp func(a, b string) (c int, ok, byVersion bool, err error),
+) (string, bool, error) {
+	// after dice si release va después de than o, con orEqual, si es la misma
+	// versión con otro nombre (1.1.0+build.2 y 1.1.0).
+	after := func(than string, orEqual bool) (bool, error) {
+		if release == "" {
+			return false, nil
+		}
+		c, ok, byVersion, err := cmp(release, than)
+		if err != nil || (newRelease && !byVersion) {
+			return false, err
+		}
+		return !ok || c > 0 || (orEqual && c == 0), nil
+	}
+	var reopen bool
+	var err error
+	switch {
+	case status == "resolved" && fixedIn == "":
+		reopen = true
+	case status == "resolved" && release == fixedIn:
+		reopen = true
+	case status == "resolved":
+		reopen, err = after(fixedIn, true)
+	case status == "resolved_next" && release != resolvedIn:
+		reopen, err = after(resolvedIn, false)
+	}
+	if err != nil {
+		return status, false, err
+	}
+	if reopen {
+		return "open", true, nil
+	}
+	return status, false, nil
+}

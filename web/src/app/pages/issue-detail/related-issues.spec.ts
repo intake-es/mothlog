@@ -132,6 +132,9 @@ describe('RelatedIssues', () => {
     fixture.detectChanges();
     const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
     expect(dialog.textContent).toContain('recupera su estado, su asignación y su historial');
+    // Lo que no vuelve al separar también se dice.
+    expect(dialog.textContent).toContain('sus comentarios y enlaces se quedan aquí');
+    expect(dialog.textContent).toContain('los contadores de las reglas de aviso empiezan de cero');
     expect(dialog.textContent).toContain(
       'Sus estados no coinciden: el error que quede pasará a abierto.',
     );

@@ -91,35 +91,46 @@ func TestMergeNeverHidesAnOpenIssue(t *testing.T) {
 }
 
 // Al separar, el issue que sale vuelve al estado que tenía al fusionarse, no
-// al del que deja; resuelto a mano y con eventos después, abierto.
+// al del que deja. Si mientras estuvo fusionado le llegó un evento que lo
+// habría reabierto (resuelto a mano, o resuelto en la siguiente versión y de
+// una release posterior), sale abierto, y su historial lo dice como una
+// regresión: el último cambio de estado acaba en el estado que tiene.
 func TestUnmergeGivesBackItsStatus(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	ctx := context.Background()
 	for _, c := range []struct {
-		name      string
-		source    string
-		eventLate bool
-		want      string
+		name        string
+		source      string
+		lateRelease string // la release del evento que llega fusionado; vacío, ninguno
+		want        string
 	}{
-		{"silenciado", "silenced", true, "silenced"},
-		{"resuelto sin eventos después", "resolved", false, "resolved"},
-		{"resuelto con eventos después", "resolved", true, "open"},
+		{"silenciado", "silenced", "web@1.0.0", "silenced"},
+		{"resuelto sin eventos después", "resolved", "", "resolved"},
+		{"resuelto con eventos después", "resolved", "web@1.0.0", "open"},
+		{"resuelto en la siguiente, evento de la misma release", "resolved_next", "web@1.0.0", "resolved_next"},
+		{"resuelto en la siguiente, evento de una release posterior", "resolved_next", "web@1.1.0", "open"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newBatchEnv(t, now)
 			target := e.issueOf(t, tracedEvent("exception", "", "", "u1", now.Add(-3*time.Hour)))
 			source := e.issueOf(t, tracedEvent("service log", "", "", "u2", now.Add(-3*time.Hour)))
 			setStatus(t, e, source, c.source)
+			// Se resolvió hace dos horas, después de que llegara su evento.
 			if _, err := e.s.Pool().Exec(ctx, `UPDATE issues SET resolved_at = $2 WHERE id = $1 AND resolved_at IS NOT NULL`,
 				source, now.Add(-2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.s.Pool().Exec(ctx, `UPDATE events SET received_at = $2 WHERE issue_id = $1`,
+				source, now.Add(-3*time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := e.s.MergeIssues(ctx, target, []int64{source}, byAna); err != nil {
 				t.Fatal(err)
 			}
-			if c.eventLate {
-				if _, errs := e.oneByOne(t, []*event.Event{tracedEvent("service log", "", "", "u3", now.Add(-time.Hour))},
-					DefaultLimits()); errs[0] != nil {
+			if c.lateRelease != "" {
+				late := tracedEvent("service log", "", "", "u3", now.Add(-time.Hour))
+				late.Release = c.lateRelease
+				if _, errs := e.oneByOne(t, []*event.Event{late}, DefaultLimits()); errs[0] != nil {
 					t.Fatal(errs[0])
 				}
 			}
@@ -132,6 +143,28 @@ func TestUnmergeGivesBackItsStatus(t *testing.T) {
 			}
 			if s := statusOf(t, e, target); s != "open" {
 				t.Errorf("el que queda: %s, quiero open", s)
+			}
+			h, err := e.s.History(ctx, split.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var last *store.HistoryEntry
+			for i := range h {
+				if h[i].Type == "status" {
+					last = &h[i]
+				}
+			}
+			if last == nil || last.To != c.want {
+				t.Fatalf("el último cambio de estado del separado: %+v; quiero que acabe en %s", last, c.want)
+			}
+			if c.want == "open" {
+				if last.From != c.source || last.Source != store.SourceIngest || last.Author != nil ||
+					last.Release == nil || *last.Release != c.lateRelease {
+					t.Errorf("la vuelta a abierto: %+v; quiero %s → open de la ingesta con %s", last, c.source, c.lateRelease)
+				}
+				if split.LastRegression == nil {
+					t.Error("el separado no dice cuándo volvió")
+				}
 			}
 		})
 	}

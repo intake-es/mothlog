@@ -382,6 +382,7 @@ describe('IssueListPage', () => {
       const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
       expect(dialog.textContent).toContain('¿Separar lo fusionado en 1 error?');
       expect(dialog.textContent).toContain('vuelve a un error propio');
+      expect(dialog.textContent).toContain('Los comentarios y los enlaces se quedan donde están.');
       const cancel = Array.from(dialog.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Cancelar'),
       ) as HTMLButtonElement;
@@ -406,6 +407,10 @@ describe('IssueListPage', () => {
           b.textContent?.trim(),
         );
       expect(badges()).toEqual(['Resuelto', 'Resuelto']);
+      const text = el.querySelector('app-confirm-dialog')?.textContent ?? '';
+      expect(text).toContain('recuperan su estado, su asignación y su historial');
+      expect(text).toContain('sus comentarios y enlaces se quedan en él');
+      expect(text).toContain('los contadores de las reglas de aviso empiezan de cero');
       expect(el.querySelector('app-confirm-dialog .targets__note')).toBeNull();
     });
 

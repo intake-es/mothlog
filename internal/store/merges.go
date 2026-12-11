@@ -410,8 +410,8 @@ type statCount struct {
 // UnmergeIssue separa la huella fp del issue en el que se fusionó y la
 // devuelve a un issue propio, con el id que tenía si está libre, sus eventos
 // guardados, su recuento, su asignado, su historial de estados y
-// asignaciones y el estado que tenía al fusionarse (abierto si estaba
-// resuelto y le han llegado eventos después). Los recuentos por release y
+// asignaciones y el estado que tenía al fusionarse (abierto, y apuntado como
+// regresión, si le llegó después un evento que lo habría reabierto). Los recuentos por release y
 // entorno, las etiquetas y los usuarios del nuevo salen de sus eventos
 // guardados (tags da las etiquetas como la ingesta) y se restan del otro; los
 // de eventos que ya borró la retención se quedan en el otro. Queda en el
@@ -459,9 +459,15 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 			}
 		}
 		m.count = max(m.count, agg.n)
-		// Resuelto a mano y con eventos después: al no estar fusionado, habría
-		// vuelto a abrirse.
-		if m.status == "resolved" && m.resolvedAt != nil && m.lastSeen.After(*m.resolvedAt) {
+		// Si mientras estuvo fusionada le llegó un evento que, sin fusionar, la
+		// habría reabierto, sale abierta, y su historial lo apunta como una
+		// regresión.
+		back, err := reopenedWhileMerged(ctx, tx, t.id, t.projectID, fp, m)
+		if err != nil {
+			return err
+		}
+		resolvedStatus := m.status
+		if back != nil {
 			m.status, m.resolvedIn, m.fixedIn, m.resolvedAt = "open", nil, nil, nil
 		}
 
@@ -496,6 +502,14 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		} {
 			if _, err := tx.Exec(ctx, st.sql, t.id, fp, newID); err != nil {
 				return fmt.Errorf("%s: %w", st.what, err)
+			}
+		}
+		if back != nil {
+			if err := RecordRegression(ctx, tx, newID, resolvedStatus, back.release); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE issues SET last_regressed_at = $2 WHERE id = $1`, newID, back.at); err != nil {
+				return fmt.Errorf("mark regression: %w", err)
 			}
 		}
 		if err := splitStats(ctx, tx, t.id, newID, t.projectID, agg.stats); err != nil {
@@ -534,6 +548,65 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		return Issue{}, err
 	}
 	return s.Issue(ctx, newID)
+}
+
+// reopening es el evento que habría reabierto una huella fusionada.
+type reopening struct {
+	release string
+	at      time.Time
+}
+
+// reopenedWhileMerged dice si a la huella fp, resuelta al fusionarse, le
+// llegó después un evento que la habría reabierto de no estar fusionada, con
+// la misma regla que la ingesta (ReopenTransition): mira sus eventos
+// guardados recibidos desde que se resolvió, por orden de llegada. Si la
+// retención ya los borró, solo se sabe si se resolvió a mano sin release, que
+// cualquier evento reabre: basta con que se viera después. nil si no.
+func reopenedWhileMerged(ctx context.Context, tx db.Tx, issueID, projectID int64, fp string, m mergeIssue) (*reopening, error) {
+	if (m.status != "resolved" && m.status != "resolved_next") || m.resolvedAt == nil {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT COALESCE(release, ''), received_at FROM events
+		WHERE issue_id = $1 AND fingerprint = $2 AND received_at > $3
+		ORDER BY received_at, id`, issueID, fp, *m.resolvedAt)
+	if err != nil {
+		return nil, fmt.Errorf("read events after resolving: %w", err)
+	}
+	// Cada release una vez, con su primer evento: se leen todas antes de
+	// compararlas, que también consulta.
+	var late []reopening
+	seen := map[string]bool{}
+	var r reopening
+	if err := db.ForEachRow(rows, []any{&r.release, &r.at}, func() error {
+		if !seen[r.release] {
+			seen[r.release] = true
+			late = append(late, r)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("read events after resolving: %w", err)
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	cmp := func(a, b string) (int, bool, bool, error) { return CompareReleases(ctx, tx, projectID, a, b) }
+	for _, ev := range late {
+		_, reopen, err := ReopenTransition(m.status, str(m.resolvedIn), str(m.fixedIn), ev.release, false, cmp)
+		if err != nil {
+			return nil, err
+		}
+		if reopen {
+			return &ev, nil
+		}
+	}
+	if m.status == "resolved" && m.fixedIn == nil && m.lastSeen.After(*m.resolvedAt) {
+		return &reopening{at: m.lastSeen}, nil
+	}
+	return nil, nil
 }
 
 type tagCount struct {
