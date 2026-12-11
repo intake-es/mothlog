@@ -1,9 +1,9 @@
 package webhooks
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -95,12 +95,19 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 	reported := alert.LinearIssueState{ID: p.Data.State.ID, Name: p.Data.State.Name, Type: p.Data.State.Type}
 	current := reported
 	if h.opts.LinearState != nil && len(links) > 0 {
-		current, err = h.opts.LinearState(ctx, p.Data.ID)
+		// Linear da la entrega por fallida si no responde en 5 s: la consulta
+		// acaba antes, y si se agota responde 500 para que la reintente.
+		stateCtx, cancel := context.WithTimeout(ctx, LinearStateTimeout)
+		current, err = h.opts.LinearState(stateCtx, p.Data.ID)
+		cancel()
 		// Linear acaba de mandar el webhook de la issue: si su API dice que no
-		// existe, lo normal es que la clave no vea su equipo. Falla como los
-		// demás errores, con el aviso en el log, para que Linear lo reintente.
+		// existe, se ha borrado o la clave no ve su equipo. Reintentar no lo
+		// arregla: no se aplica nada, se responde 200 y queda en el log y,
+		// una sola vez, en el historial de cada error enlazado.
 		if errors.Is(err, alert.ErrLinearNotFound) {
-			err = fmt.Errorf("read the issue %s with LINEAR_API_KEY (can the key see its team?): %w", p.Data.ID, err)
+			h.linearNotFound(ctx, p.Data.ID, delivery, links)
+			reply(w, http.StatusOK, "Linear issue not found")
+			return
 		}
 		if err != nil {
 			h.failed(w, r, store.ProviderLinear, delivery, body, err)
@@ -148,6 +155,19 @@ func (h *Handler) linear(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, "ok")
+}
+
+// linearNotFound deja en el log y en el historial de los errores enlazados que
+// Linear no encuentra la issue id con LINEAR_API_KEY. Si no se puede apuntar en
+// el historial, queda solo en el log: un reintento tampoco lo arreglaría.
+func (h *Handler) linearNotFound(ctx context.Context, id, delivery string, links []store.IssueLink) {
+	h.opts.Log.WarnContext(ctx, "Linear webhook: the Linear API cannot find the issue; it was deleted or LINEAR_API_KEY cannot see its team, nothing applied",
+		"issue", id, "delivery", delivery)
+	for _, l := range links {
+		if _, err := h.st.MarkLinkMissing(ctx, l.ID); err != nil {
+			h.opts.Log.ErrorContext(ctx, "Linear webhook", "issue", id, "link", l.ID, "err", err)
+		}
+	}
 }
 
 // linearStatus es el estado que toma el error enlazado por l con la issue de

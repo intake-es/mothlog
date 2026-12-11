@@ -79,9 +79,13 @@ type Linear struct {
 
 	mu     sync.Mutex
 	issues map[string]*LinearIssue
-	order  []string
-	out    *outbox
-	log    *Log
+	// readStatus y readDelay cambian las lecturas de una issue: con
+	// readStatus, Linear responde ese código; con readDelay, tarda eso.
+	readStatus int
+	readDelay  time.Duration
+	order      []string
+	out        *outbox
+	log        *Log
 }
 
 func NewLinear(log *Log, apiKey, secret string) *Linear {
@@ -142,6 +146,36 @@ func (l *Linear) find(ref string) *LinearIssue {
 		}
 	}
 	return nil
+}
+
+// Delete borra la issue, como alguien que la borra en Linear: la API ya no la
+// encuentra, pero los webhooks que quedan por entregar siguen saliendo.
+func (l *Linear) Delete(ref string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	is := l.find(ref)
+	if is == nil {
+		return fmt.Errorf("linear: no existe la issue %s", ref)
+	}
+	delete(l.issues, is.ID)
+	l.order = slices.DeleteFunc(l.order, func(id string) bool { return id == is.ID })
+	return nil
+}
+
+// FailReads hace que las lecturas de una issue respondan code (500, 429…);
+// 0 las deja como siempre.
+func (l *Linear) FailReads(code int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.readStatus = code
+}
+
+// SlowReads hace que las lecturas de una issue tarden d, salvo que quien
+// pregunta se canse antes.
+func (l *Linear) SlowReads(d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.readDelay = d
 }
 
 // SetState mueve la issue como lo haría alguien en Linear y manda el webhook.
@@ -254,13 +288,29 @@ func (l *Linear) graphql(w http.ResponseWriter, r *http.Request, body []byte) {
 	if raw, ok := req.Variables["id"]; ok {
 		_ = json.Unmarshal(raw, &id)
 	}
+	q := req.Query
+	if strings.Contains(q, "issue(") && !strings.Contains(q, "mutation") {
+		l.mu.Lock()
+		code, delay := l.readStatus, l.readDelay
+		l.mu.Unlock()
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if code != 0 {
+			writeJSON(w, code, map[string]any{"errors": []map[string]any{{"message": http.StatusText(code)}}})
+			return
+		}
+	}
 	reply := func(data any) { writeJSON(w, http.StatusOK, map[string]any{"data": data}) }
 	fail := func(msg string) {
 		writeJSON(w, http.StatusOK, map[string]any{"data": nil, "errors": []map[string]any{{"message": msg}}})
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	q := req.Query
 	switch {
 	case strings.Contains(q, "issueCreate"):
 		var in struct {

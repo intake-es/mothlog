@@ -1,13 +1,10 @@
 package webhooks_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/intake-es/mothlog/internal/alert"
@@ -198,37 +195,5 @@ func TestOwnLinearEchoesOutOfOrderAreConsumed(t *testing.T) {
 	h := w.statusChanges(t, id)
 	if s := w.status(t, id); s != "resolved" || len(h) != 3 || h[2].Source != store.SourceLinear || h[2].Author.Name != "Ana Ruiz" {
 		t.Fatalf("el cierre en Linear se ha tomado por un eco: %s, %+v", s, h)
-	}
-}
-
-// Si la API de Linear dice que la issue del webhook no existe, lo normal es
-// que la clave no vea su equipo: la entrega falla para que Linear la
-// reintente, no aplica el cuerpo y lo deja en el log.
-func TestLinearIssueNotFoundFailsAndLogs(t *testing.T) {
-	w := newWorld(t)
-	var logged bytes.Buffer
-	w.rehook(t, webhooks.Options{Log: slog.New(slog.NewTextHandler(&logged, nil)),
-		LinearState: func(ctx context.Context, id string) (alert.LinearIssueState, error) {
-			return alert.LinearIssueState{}, alert.ErrLinearNotFound
-		}})
-	id := w.newIssue(t, "api-tarea-a-1", "")
-	w.settle(t)
-	lin := w.linkOf(t, id, store.ProviderLinear, store.LinkIssue)
-	if err := w.linear.SetState(lin.ExternalID, "Done", fakes.LinearActor{ID: "user-ana", Name: "Ana Ruiz"}); err != nil {
-		t.Fatal(err)
-	}
-	codes, err := w.linear.Flush()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(codes) != 1 || codes[0] != http.StatusInternalServerError {
-		t.Fatalf("con la issue sin encontrar en Linear: %v; quiero 500", codes)
-	}
-	if s := w.status(t, id); s != "open" || len(w.statusChanges(t, id)) != 0 {
-		t.Fatalf("se ha aplicado el estado del cuerpo: %s", s)
-	}
-	if out := logged.String(); !strings.Contains(out, "level=ERROR") || !strings.Contains(out, lin.ExternalID) ||
-		!strings.Contains(out, "LINEAR_API_KEY") {
-		t.Fatalf("el log no lo cuenta:\n%s", out)
 	}
 }

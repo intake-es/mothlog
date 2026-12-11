@@ -180,6 +180,16 @@ func (s *Store) SetLinkState(ctx context.Context, id int64, state, name string) 
 	return nil
 }
 
+// MarkLinkMissing apunta que Linear dice que no encuentra la issue del
+// enlace. Solo la primera vez: devuelve false si ya estaba apuntado.
+func (s *Store) MarkLinkMissing(ctx context.Context, id int64) (bool, error) {
+	n, err := s.pool.Exec(ctx, `UPDATE issue_links SET missing_at = now() WHERE id = $1 AND missing_at IS NULL`, id)
+	if err != nil {
+		return false, fmt.Errorf("mark link missing: %w", err)
+	}
+	return n.RowsAffected() > 0, nil
+}
+
 // enqueueSync deja para enviar el estado nuevo del issue a sus issues de
 // Linear y GitHub, salvo a las del sitio de donde viene el cambio.
 func enqueueSync(ctx context.Context, q Querier, issueID int64, status, source string) error {

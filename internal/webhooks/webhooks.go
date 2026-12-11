@@ -29,6 +29,11 @@ const (
 	// recomienda Linear.
 	MaxAge = time.Minute
 
+	// LinearStateTimeout es lo que puede tardar como mucho la consulta del
+	// estado de una issue a Linear durante una entrega: Linear da por fallida
+	// la que no responde en 5 s.
+	LinearStateTimeout = 4 * time.Second
+
 	maxBody = 5 << 20
 
 	// MaxLinkedIssues son los errores que puede enlazar un PR como mucho.

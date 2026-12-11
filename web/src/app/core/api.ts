@@ -201,9 +201,9 @@ export interface IssueComment {
 
 export type ChangeSource = 'ui' | 'api' | 'mcp' | 'ingest' | 'deploy' | 'linear' | 'github' | 'cli';
 
-/** Un comentario, un cambio de estado, una asignación, una issue creada a mano, una fusión o una separación del historial de un error. */
+/** Un comentario, un cambio de estado, una asignación, una issue creada a mano o que Linear no encuentra, una fusión o una separación del historial de un error. */
 export interface HistoryEntry {
-  type: 'comment' | 'status' | 'assignment' | 'link' | 'merge' | 'unmerge';
+  type: 'comment' | 'status' | 'assignment' | 'link' | 'link_missing' | 'merge' | 'unmerge';
   id: number;
   at: string;
   /** Vacío en los cambios de la ingesta y de los despliegues. */
@@ -219,7 +219,7 @@ export interface HistoryEntry {
   /** En las asignaciones: a quién (sin él, desasignar) y quién lo llevaba. */
   assignee?: Actor;
   previous?: Actor;
-  /** En las issues de Linear creadas a mano. */
+  /** En las issues de Linear creadas a mano y en las que Linear no encuentra. */
   link?: IssueLink;
   /** En las fusiones y separaciones: la huella y el otro issue. */
   fingerprint?: string;

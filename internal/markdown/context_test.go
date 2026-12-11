@@ -88,6 +88,7 @@ func TestContextHistory(t *testing.T) {
 		{Type: "status", At: at, Author: &store.Actor{Name: "agente", Kind: store.ActorToken}, Source: store.SourceMCP, From: "open", To: "resolved_next",
 			Release: &rel, Comment: &store.Comment{Body: "Arreglado"}},
 		{Type: "status", At: at, Source: store.SourceIngest, From: "resolved", To: "open", Release: &rel},
+		{Type: "link_missing", At: at, Link: &store.IssueLink{Provider: store.ProviderLinear, Kind: store.LinkIssue, ExternalID: "uuid", Identifier: "ERR-7"}},
 	}
 	for l, wants := range map[lang.Lang][]string{
 		lang.EN: {
@@ -95,6 +96,7 @@ func TestContextHistory(t *testing.T) {
 			"- 2026-11-22T10:00:00.000Z, ana commented:\n  > # Causa\n  >\n  > - una\n",
 			"- 2026-11-22T10:00:00.000Z, agente (token) from the MCP: open → resolved_next (release web@1.3.0)\n  > Arreglado\n",
 			"- 2026-11-22T10:00:00.000Z, Mothlog when an event came in: resolved → open (release web@1.3.0)\n",
+			"- 2026-11-22T10:00:00.000Z, Mothlog couldn't find the Linear issue ERR-7 when a change came from there: it had been deleted or the API key couldn't see its team, so that change wasn't applied\n",
 			"It becomes resolved when a release later than web@1.2.0 is deployed",
 		},
 		lang.ES: {
@@ -102,6 +104,7 @@ func TestContextHistory(t *testing.T) {
 			"- 2026-11-22T10:00:00.000Z, ana comentó:\n  > # Causa\n  >\n  > - una\n",
 			"- 2026-11-22T10:00:00.000Z, agente (token) desde el MCP: open → resolved_next (release web@1.3.0)\n  > Arreglado\n",
 			"- 2026-11-22T10:00:00.000Z, Mothlog al llegar un evento: resolved → open (release web@1.3.0)\n",
+			"- 2026-11-22T10:00:00.000Z, Mothlog no encontró en Linear la issue ERR-7 al llegar un cambio de allí: se había borrado o la clave de la API no veía su equipo, así que ese cambio no se aplicó\n",
 			"Pasa a resuelto al desplegarse una release posterior a web@1.2.0",
 		},
 	} {
