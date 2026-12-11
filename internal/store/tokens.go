@@ -25,8 +25,9 @@ func IsAPIToken(secret string) bool {
 	return strings.HasPrefix(secret, TokenPrefix) || strings.HasPrefix(secret, LegacyTokenPrefix)
 }
 
-// ErrNameTaken: ya hay un token activo con ese nombre.
-var ErrNameTaken = errors.New("there is already an active token with that name")
+// ErrNameTaken: el nombre ya es de un token, aunque esté revocado, o el
+// login de una persona.
+var ErrNameTaken = errors.New("that name is already taken")
 
 type Token struct {
 	ID         int64      `json:"id"`
@@ -87,6 +88,22 @@ func (s *Store) NewToken(ctx context.Context, in TokenInput) (Token, string, err
 	projects, err := s.normalizeProjects(ctx, in.Projects)
 	if err != nil {
 		return Token{}, "", err
+	}
+	// Asignar, assigned: y borrar comentarios distinguen a personas y tokens
+	// por su nombre: uno nuevo no puede llamarse como una persona ni como
+	// otro token, ni siquiera revocado, que seguiría siendo autor de lo suyo.
+	var clash string
+	err = s.pool.QueryRow(ctx, `
+		SELECT 'token' FROM api_tokens WHERE lower(name) = lower($1)
+		UNION ALL SELECT 'person' FROM people WHERE lower(login) = lower($1)
+		LIMIT 1`, name).Scan(&clash)
+	switch {
+	case err == nil && clash == "token":
+		return Token{}, "", fmt.Errorf("%w: a token has or had it", ErrNameTaken)
+	case err == nil:
+		return Token{}, "", fmt.Errorf("%w: it is a person's login", ErrNameTaken)
+	case !errors.Is(err, db.ErrNoRows):
+		return Token{}, "", fmt.Errorf("create token: %w", err)
 	}
 	var owner *string
 	if in.CreatedBy != "" {

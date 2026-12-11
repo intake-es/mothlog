@@ -192,8 +192,19 @@ func (s *Store) SetRole(ctx context.Context, login, role string) (string, error)
 	}
 	var got string
 	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
+		// Se bloquean antes las filas de los administradores: si dos se quitan
+		// el rol a la vez, el segundo espera al primero y cuenta ya sin él. En
+		// SQLite la transacción entera ya va de una en una.
+		rows, err := tx.Query(ctx, `SELECT login FROM people WHERE role = 'admin' ORDER BY login`+tx.Dialect().ForUpdate())
+		if err != nil {
+			return err
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		var current string
-		err := tx.QueryRow(ctx, `SELECT login, role FROM people WHERE lower(login) = lower($1)`, login).Scan(&got, &current)
+		err = tx.QueryRow(ctx, `SELECT login, role FROM people WHERE lower(login) = lower($1)`, login).Scan(&got, &current)
 		if errors.Is(err, db.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -206,8 +217,9 @@ func (s *Store) SetRole(ctx context.Context, login, role string) (string, error)
 		if _, err := tx.Exec(ctx, `UPDATE people SET role = $2 WHERE login = $1`, got, role); err != nil {
 			return err
 		}
-		// Se cuenta después de cambiarlo, dentro de la transacción: dos que se
-		// quitan el rol a la vez no dejan la instalación sin nadie.
+		// Se cuenta después de cambiarlo, dentro de la transacción y con las
+		// filas bloqueadas: dos que se quitan el rol a la vez no dejan la
+		// instalación sin nadie.
 		var admins int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM people WHERE role = 'admin'`).Scan(&admins); err != nil {
 			return err

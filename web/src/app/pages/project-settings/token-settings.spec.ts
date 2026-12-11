@@ -84,7 +84,10 @@ describe('TokenSettings', () => {
     expect(rows[0].querySelector('.sp-badge')?.textContent?.trim()).toBe('Escribir');
     expect(rows[0].querySelector('.sp-badge')?.className).toContain('sp-badge--yellow');
     expect(rows[0].querySelector('.token__meta')?.textContent).toContain('backend');
-    expect(rows[0].querySelector('.token__meta')?.textContent).toContain('Caduca el');
+    // Caduca a las 00:00 UTC del 1 de marzo: es ese día en cualquier zona horaria.
+    expect(rows[0].querySelector('.token__meta')?.textContent).toContain(
+      'Caduca el 1 mar 2027 (UTC)',
+    );
     expect(rows[0].querySelector('.token__meta--sub')?.textContent).toContain('de ana');
     expect(rows[1].querySelector('.sp-badge')?.textContent?.trim()).toBe('Administrar');
     expect(rows[1].querySelector('.token__meta')?.textContent).toContain('Todos los proyectos');
@@ -124,7 +127,7 @@ describe('TokenSettings', () => {
     expect(date.value).toBe(defaultExpiry());
     const in90 = new Date();
     in90.setDate(in90.getDate() + 90);
-    expect(new Date(expiryInstant(date.value)).getDate()).toBe(in90.getDate());
+    expect(new Date(expiryInstant(date.value)).getUTCDate()).toBe(in90.getDate());
 
     const name = el.querySelector<HTMLInputElement>('input[name=name]')!;
     name.value = 'backend-agent';
@@ -182,7 +185,7 @@ describe('TokenSettings', () => {
       name: 'ci',
       scope: 'read',
       projects: [7],
-      expires_at: new Date(2027, 5, 30).toISOString(),
+      expires_at: '2027-06-30T00:00:00.000Z',
     });
     req.flush(
       { error: 'a token named "ci" already exists' },
@@ -192,6 +195,11 @@ describe('TokenSettings', () => {
     expect(el.querySelector('.editor [role=alert]')?.textContent).toContain(
       'No se ha podido crear el token',
     );
+  });
+
+  it('la fecha de caducidad es la de la línea de órdenes: ese día a las 00:00 UTC', () => {
+    expect(expiryInstant('2027-06-30')).toBe('2027-06-30T00:00:00.000Z');
+    expect(expiryInstant('2027-01-01')).toBe('2027-01-01T00:00:00.000Z');
   });
 
   it('un miembro no puede dar el alcance de administrador y ve que solo están los suyos', async () => {

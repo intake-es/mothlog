@@ -112,9 +112,16 @@ func (h *handlers) guard(need string, next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusForbidden, forbiddenMessage(p, need))
 			return
 		}
+		projectRoute := strings.Contains(r.Pattern, "/projects/{id}/")
+		// Lo de administrador que no es de un proyecto (las personas) es de
+		// toda la instalación: no lo hace quien solo ve algunos proyectos.
+		if need == store.ScopeAdmin && p.Projects != nil && !projectRoute {
+			writeError(w, http.StatusForbidden, "this needs a token for all projects")
+			return
+		}
 		ctx = store.WithProjects(context.WithValue(ctx, principalKey{}, p), p.Projects)
 		r = r.WithContext(ctx)
-		if r.Pattern != "" && strings.Contains(r.Pattern, "/projects/{id}/") {
+		if projectRoute {
 			if id, ok := idParam(w, r); !ok {
 				return
 			} else if !store.ProjectVisible(ctx, id) {

@@ -20,6 +20,20 @@ export const API_ERRORS_ES: readonly (readonly [RegExp, string])[] = [
     'no puedes darle al token un proyecto que no ves',
   ],
   [/^there has to be at least one admin$/, 'tiene que quedar al menos un administrador'],
+  [
+    /^that name is already taken: a token has or had it$/,
+    'ese nombre ya lo tiene o lo tuvo un token',
+  ],
+  [/^that name is already taken: it is a person's login$/, 'ese nombre es el login de una persona'],
+  [/^this needs a token for all projects$/, 'esto necesita un token para todos los proyectos'],
+  [
+    /^this token expires on (.+): the new one has to expire no later$/,
+    'este token caduca el $1: el nuevo tiene que caducar antes o a la vez',
+  ],
+  [
+    /^this token has no owner and can't create tokens: use mothlog tokens create or the UI$/,
+    'este token no tiene dueño y no crea tokens: usa mothlog tokens create o el panel',
+  ],
   [/^only admins can do this$/, 'esto solo lo pueden hacer los administradores'],
   [/^you can't do this$/, 'no puedes hacer esto'],
   [/^the scope is read, write or admin$/, 'el alcance es read, write o admin'],
@@ -299,7 +313,6 @@ export const API_ERRORS_ES: readonly (readonly [RegExp, string])[] = [
     /^(.+): the secret arrived masked; write it in full$/,
     '$1: el secreto llega tapado; escríbelo entero',
   ],
-  [/^there is already an active token with that name$/, 'ya hay un token activo con ese nombre'],
   [
     /^(.+): (.+) is not a status code or a range of codes$/,
     '$1: $2 no es un código ni un tramo de códigos',

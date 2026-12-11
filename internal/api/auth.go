@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/intake-es/mothlog/internal/store"
 )
@@ -25,6 +26,8 @@ type Principal struct {
 	// TokenID es el token de la API, y Owner, el login de quien lo creó.
 	TokenID int64
 	Owner   string
+	// ExpiresAt es cuándo deja de valer el token; nil, nunca.
+	ExpiresAt *time.Time
 }
 
 // Authenticator reconoce una forma de autenticarse. Devuelve ok=false si la
@@ -61,7 +64,7 @@ func BearerToken(st *store.Store) Authenticator {
 		if t.CreatedBy != nil {
 			owner = *t.CreatedBy
 		}
-		return Principal{Kind: "token", Name: t.Name, Scope: t.Scope, Projects: t.Projects, TokenID: t.ID, Owner: owner}, true, nil
+		return Principal{Kind: "token", Name: t.Name, Scope: t.Scope, Projects: t.Projects, TokenID: t.ID, Owner: owner, ExpiresAt: t.ExpiresAt}, true, nil
 	}
 }
 

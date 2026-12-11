@@ -121,6 +121,81 @@ func TestLastAdmin(t *testing.T) {
 	}
 }
 
+// Dos administradores se quitan el rol el uno al otro a la vez: uno de los
+// dos cambios tiene que fallar, nunca los dos salir bien. Se repite para que
+// los dos cambios se crucen de verdad; con Postgres es donde pasaba.
+func TestLastAdminConcurrent(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	for _, p := range []Person{{Login: "ana", Subject: "1"}, {Login: "luis", Subject: "2"}} {
+		if _, err := s.SaveIdentity(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 100 {
+		if _, err := s.SetRole(ctx, "luis", RoleAdmin); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SetRole(ctx, "ana", RoleAdmin); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		for _, login := range []string{"ana", "luis"} {
+			go func() {
+				<-start
+				_, err := s.SetRole(ctx, login, RoleMember)
+				errs <- err
+			}()
+		}
+		close(start)
+		var ok, last int
+		for range 2 {
+			switch err := <-errs; {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrLastAdmin):
+				last++
+			default:
+				t.Fatalf("intento %d: %v", i, err)
+			}
+		}
+		var admins int
+		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM people WHERE role = 'admin'`).Scan(&admins); err != nil {
+			t.Fatal(err)
+		}
+		if admins != 1 || ok != 1 || last != 1 {
+			t.Fatalf("intento %d: %d administradores, %d cambios bien y %d con ErrLastAdmin", i, admins, ok, last)
+		}
+	}
+}
+
+// El nombre de un token no puede ser el de una persona ni el de otro token,
+// aunque esté revocado, sin mirar mayúsculas: asignar y borrar comentarios
+// los distinguen por nombre.
+func TestTokenNameTaken(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, err := s.SaveIdentity(ctx, Person{Login: "ana", Subject: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	ci, _, err := s.NewToken(ctx, TokenInput{Name: "ci", Scope: ScopeWrite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeTokenByID(ctx, ci.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ana", "ANA", "ci", "Ci"} {
+		if _, _, err := s.NewToken(ctx, TokenInput{Name: name, Scope: ScopeRead}); !errors.Is(err, ErrNameTaken) {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	if _, _, err := s.NewToken(ctx, TokenInput{Name: "ci-2", Scope: ScopeRead}); err != nil {
+		t.Errorf("un nombre libre: %v", err)
+	}
+}
+
 func TestTokenScopeProjectsAndExpiry(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

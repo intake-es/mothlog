@@ -193,8 +193,22 @@ func (h *handlers) createToken(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Un token nuevo no caduca después que el que lo crea.
+	if p.ExpiresAt != nil && (body.ExpiresAt == nil || body.ExpiresAt.After(*p.ExpiresAt)) {
+		writeError(w, http.StatusForbidden, "this token expires on "+p.ExpiresAt.UTC().Format(time.RFC3339)+
+			": the new one has to expire no later")
+		return
+	}
+	// El token nuevo es de quien lo crea: con sesión, de esa persona; con un
+	// token, del dueño de ese token. Un token sin dueño (de la línea de
+	// órdenes o de antes de los permisos) no crea tokens: saldrían sin tope de
+	// rol y no caerían al quitarle el acceso a nadie.
 	owner := p.Name
 	if p.Kind != "session" {
+		if p.Owner == "" {
+			writeError(w, http.StatusForbidden, "this token has no owner and can't create tokens: use mothlog tokens create or the UI")
+			return
+		}
 		owner = p.Owner
 	}
 	t, secret, err := h.st.NewToken(r.Context(), store.TokenInput{

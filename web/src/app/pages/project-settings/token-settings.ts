@@ -9,7 +9,7 @@ import {
   type TokenScope,
 } from '../../core/api';
 import { copyText } from '../../core/clipboard';
-import { ago, fullDate, shortDate } from '../../core/format';
+import { ago, fullDate, shortDate, utcDate } from '../../core/format';
 import { I18n, type Key } from '../../core/i18n';
 import { ConfirmDialog } from '../../ui/confirm-dialog';
 import { Icon } from '../../ui/icon';
@@ -45,7 +45,7 @@ interface Draft {
   allProjects: boolean;
   projects: ReadonlySet<number>;
   expires: boolean;
-  /** AAAA-MM-DD; vale hasta el final de ese día. */
+  /** AAAA-MM-DD; ese día, a las 00:00 UTC, deja de valer. */
   date: string;
 }
 
@@ -72,10 +72,13 @@ export function defaultExpiry(now = new Date()): string {
   return isoDay(d);
 }
 
-/** El principio de ese día en la hora de quien lo crea: ese día ya no vale. */
+/**
+ * Cuándo deja de valer un token que caduca el día date: a las 00:00 UTC de
+ * ese día, como con `mothlog tokens create --expires AAAA-MM-DD`.
+ */
 export function expiryInstant(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toISOString();
+  return new Date(Date.UTC(y, m - 1, d)).toISOString();
 }
 
 /**
@@ -144,7 +147,7 @@ export class TokenSettings {
         status = this.t('tokens.revokedOn', { date: shortDate(tok.revoked_at) });
       } else if (tok.expires_at) {
         status = this.t(tok.expired ? 'tokens.expiredOn' : 'tokens.expiresOn', {
-          date: shortDate(tok.expires_at),
+          date: utcDate(tok.expires_at),
         });
       }
       return {

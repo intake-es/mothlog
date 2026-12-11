@@ -77,6 +77,21 @@ export function shortDate(iso: string): string {
   return f.format(new Date(iso));
 }
 
+/** La fecha de iso en UTC, como shortDate: la de caducidad de un token. */
+export function utcDate(iso: string): string {
+  const f = cached(
+    'short-utc',
+    (loc) =>
+      new Intl.DateTimeFormat(loc, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }),
+  );
+  return f.format(new Date(iso));
+}
+
 /** Un día de la serie diaria (YYYY-MM-DD, en UTC): «19 nov», «Nov 19». */
 export function day(date: string): string {
   const f = cached(

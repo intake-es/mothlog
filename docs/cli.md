@@ -53,10 +53,14 @@ mothlog tokens revoke claude   # revokes the active token with that name
 
 - `--scope read|write|admin`: `read` (the default) only reads; `write` also comments, assigns, changes states and records releases and deploys; `admin` can do everything an admin can ([Permissions](api.md#permissions)).
 - `--project <name>`, repeatable: the token only sees those projects. Without it, all of them, including the ones created later.
-- `--expires <days>` or `--expires <YYYY-MM-DD>`: it stops working after that many days, or from that day (UTC). Without it, it doesn't expire.
+- `--expires <days>` or `--expires <YYYY-MM-DD>`: it stops working after that many days, or on that date at 00:00 UTC, the same as a date picked in the UI. Without it, it doesn't expire.
 - `--owner <login>`: the person it belongs to. It never does more than they can, and is revoked with them. Without it, it belongs to no one.
 
 People create their own in the UI, in **Settings → API tokens**, where the expiry proposes 90 days.
+
+A token's name can't be a person's login or the name of another token, even a revoked one: assigning issues and authoring comments tell them apart by name. To replace a token, give the new one another name.
+
+Tokens created here have no owner unless `--owner` is given. Like tokens from before roles existed, they aren't capped by anyone's role and aren't revoked with anyone, so they can't create tokens through the API: that needs a session or a token with an owner.
 
 A token's name is who it is: it is the author of its comments and status changes, and how an agent is assigned an issue. Tokens created before the rename to Mothlog start with `ie_` and still work.
 

@@ -54,8 +54,13 @@ func TestTokensCommand(t *testing.T) {
 	if _, err := run("revoke", "claude"); err == nil {
 		t.Error("revocar dos veces no falla")
 	}
-	if _, err := run("create", "claude"); err != nil {
-		t.Errorf("tras revocar, el nombre debería quedar libre: %v", err)
+	// El nombre sigue siendo del revocado, autor de lo que hizo: el nuevo
+	// necesita otro.
+	if _, err := run("create", "claude"); err == nil || !strings.Contains(err.Error(), "already taken") {
+		t.Errorf("tras revocar, el nombre no debería quedar libre: %v", err)
+	}
+	if _, err := run("create", "claude-2"); err != nil {
+		t.Errorf("con otro nombre: %v", err)
 	}
 	if _, err := run("borrar"); err == nil {
 		t.Error("orden desconocida sin error")
@@ -339,6 +344,9 @@ func TestTokensCreateOptions(t *testing.T) {
 		{"create", "x", "--owner", "nadie"},
 		{"create", "x", "--scope"},
 		{"create", "x", "--color", "rojo"},
+		// Como una persona o como otro token: asignar los confundiría.
+		{"create", "ana"},
+		{"create", "Lector"},
 	} {
 		if _, err := run(args...); err == nil {
 			t.Errorf("%v no falla", args)
@@ -352,6 +360,16 @@ func TestTokensCreateOptions(t *testing.T) {
 	if len(lines) != 3 || !strings.Contains(lines[0], "SCOPE") || !strings.Contains(lines[1], "write") || !strings.Contains(lines[1], " web ") ||
 		!strings.Contains(lines[1], " ana ") || !strings.Contains(lines[2], "read") || !strings.Contains(lines[2], " all ") {
 		t.Errorf("list =\n%s", out)
+	}
+	// Con fecha, deja de valer ese día a las 00:00 UTC, como en el panel.
+	out, err = run("create", "con-fecha", "--expires", "2027-06-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ = strings.Cut(out, "\n")
+	want := time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)
+	if tok, err := db.Authenticate(ctx, secret); err != nil || tok.ExpiresAt == nil || !tok.ExpiresAt.Equal(want) {
+		t.Errorf("token con fecha = %+v, %v", tok, err)
 	}
 }
 

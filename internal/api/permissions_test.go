@@ -352,11 +352,11 @@ func TestManageTokens(t *testing.T) {
 	if code, out := create(e.token(t, store.TokenInput{Scope: store.ScopeWrite}), `{"name": "x", "scope": "read"}`); code != http.StatusForbidden {
 		t.Errorf("token write crea tokens = %d %v", code, out)
 	}
-	limited := e.token(t, store.TokenInput{Scope: store.ScopeAdmin, Projects: []int64{e.web.ID}})
-	if code, out := create(limited, `{"name": "x", "scope": "read"}`); code != http.StatusForbidden {
+	limited := e.token(t, store.TokenInput{Scope: store.ScopeAdmin, Projects: []int64{e.web.ID}, CreatedBy: "ana"})
+	if code, out := create(limited, `{"name": "x", "scope": "read"}`); code != http.StatusForbidden || !strings.Contains(string(out["error"]), "choose them") {
 		t.Errorf("token limitado crea uno para todos = %d %v", code, out)
 	}
-	if code, out := create(limited, `{"name": "x", "scope": "read", "projects": [`+itoa(e.back.ID)+`]}`); code != http.StatusForbidden {
+	if code, out := create(limited, `{"name": "x", "scope": "read", "projects": [`+itoa(e.back.ID)+`]}`); code != http.StatusForbidden || !strings.Contains(string(out["error"]), "you don't see") {
 		t.Errorf("token limitado crea uno para otro proyecto = %d %v", code, out)
 	}
 
@@ -397,6 +397,122 @@ func TestManageTokens(t *testing.T) {
 	}
 	if code, b := e.as(t, "ana", http.MethodDelete, "/api/0/tokens/"+itoa(anas)+"/", ""); code != http.StatusNoContent {
 		t.Errorf("administradora revoca = %d %s", code, b)
+	}
+}
+
+// Lo de administrador que no es de un proyecto, como cambiar el rol de
+// alguien o quitarle el acceso, no lo hace un token limitado a unos
+// proyectos, aunque sea admin; uno admin para todos, sí.
+func TestGlobalAdminNeedsAllProjects(t *testing.T) {
+	e := setupPerm(t)
+	ctx := context.Background()
+	limited := e.token(t, store.TokenInput{Scope: store.ScopeAdmin, Projects: []int64{e.web.ID}})
+	if code, b := e.as(t, limited, http.MethodPatch, "/api/0/people/luis/", `{"role": "admin"}`); code != http.StatusForbidden || !strings.Contains(string(b), "all projects") {
+		t.Errorf("token limitado cambia el rol = %d %s", code, b)
+	}
+	if role, err := e.db.PersonRole(ctx, "luis"); err != nil || role != store.RoleMember {
+		t.Errorf("luis = %q, %v", role, err)
+	}
+	anas := e.token(t, store.TokenInput{Scope: store.ScopeRead, Projects: []int64{e.back.ID}, CreatedBy: "ana"})
+	if code, b := e.as(t, limited, http.MethodPost, "/api/0/people/ana/revoke/", ""); code != http.StatusForbidden {
+		t.Errorf("token limitado quita el acceso = %d %s", code, b)
+	}
+	if code, b := e.as(t, anas, http.MethodGet, "/api/0/issues/", ""); code != http.StatusOK {
+		t.Errorf("el token de ana deja de valer = %d %s", code, b)
+	}
+
+	routes, err := api.Routes(e.db.Store, e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := e.token(t, store.TokenInput{Scope: store.ScopeAdmin})
+	var global []string
+	for _, r := range routes {
+		if r.Scope != store.ScopeAdmin || strings.Contains(r.Pattern, "/projects/{id}/") {
+			continue
+		}
+		global = append(global, r.Pattern)
+		method, path := e.fill(r.Pattern)
+		limitedCode, b := e.as(t, limited, method, path, `{"role": "member"}`)
+		if limitedCode != http.StatusForbidden || !strings.Contains(string(b), "all projects") {
+			t.Errorf("token limitado: %s = %d %s", r.Pattern, limitedCode, b)
+		}
+		allCode, b := e.as(t, all, method, path, `{"role": "member"}`)
+		if allCode == http.StatusForbidden || allCode == http.StatusUnauthorized {
+			t.Errorf("token para todos: %s = %d %s", r.Pattern, allCode, b)
+		}
+		t.Logf("%-45s token limitado %d, token para todos %d", r.Pattern, limitedCode, allCode)
+	}
+	if len(global) < 2 {
+		t.Errorf("rutas de administrador de toda la instalación = %v", global)
+	}
+}
+
+// Un token que caduca no crea otro que caduque después, ni uno que no caduque.
+func TestTokenCantOutliveItsCreator(t *testing.T) {
+	e := setupPerm(t)
+	in := time.Now().Add(time.Hour)
+	creator := e.token(t, store.TokenInput{Scope: store.ScopeAdmin, ExpiresAt: &in, CreatedBy: "ana"})
+	for _, body := range []string{
+		`{"name": "eterno", "scope": "admin"}`,
+		`{"name": "eterno", "scope": "admin", "expires_at": "` + in.Add(time.Hour).UTC().Format(time.RFC3339) + `"}`,
+	} {
+		code, b := e.as(t, creator, http.MethodPost, "/api/0/tokens/", body)
+		if code != http.StatusForbidden || !strings.Contains(string(b), "no later") {
+			t.Errorf("%s = %d %s", body, code, b)
+		}
+	}
+	ok := in.Add(-30 * time.Minute).UTC().Format(time.RFC3339)
+	code, b := e.as(t, creator, http.MethodPost, "/api/0/tokens/", `{"name": "breve", "scope": "read", "expires_at": "`+ok+`"}`)
+	if code != http.StatusCreated {
+		t.Errorf("uno que caduca antes = %d %s", code, b)
+	}
+}
+
+// Un token sin dueño (de la línea de órdenes o de antes de los permisos) no
+// crea tokens: saldrían sin tope de rol y sin caer con nadie.
+func TestOwnerlessTokenCantCreateTokens(t *testing.T) {
+	e := setupPerm(t)
+	legacy := e.token(t, store.TokenInput{Scope: store.ScopeAdmin})
+	code, b := e.as(t, legacy, http.MethodPost, "/api/0/tokens/", `{"name": "hijo", "scope": "read"}`)
+	if code != http.StatusForbidden || !strings.Contains(string(b), "no owner") {
+		t.Errorf("token sin dueño crea = %d %s", code, b)
+	}
+	// Sí los ve y los revoca, como antes.
+	if code, b := e.as(t, legacy, http.MethodGet, "/api/0/tokens/", ""); code != http.StatusOK {
+		t.Errorf("token sin dueño lista = %d %s", code, b)
+	}
+	owned := e.token(t, store.TokenInput{Scope: store.ScopeAdmin, CreatedBy: "ana"})
+	code, b = e.as(t, owned, http.MethodPost, "/api/0/tokens/", `{"name": "hijo", "scope": "read"}`)
+	var out struct {
+		Token store.Token `json:"token"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || code != http.StatusCreated || out.Token.CreatedBy == nil || *out.Token.CreatedBy != "ana" {
+		t.Errorf("token de ana crea = %d %s", code, b)
+	}
+}
+
+// El nombre de un token no puede ser el login de una persona ni el de otro
+// token, aunque esté revocado: asignar y borrar comentarios van por nombre.
+func TestTokenNameClashes(t *testing.T) {
+	e := setupPerm(t)
+	ctx := context.Background()
+	old, _, err := e.db.NewToken(ctx, store.TokenInput{Name: "ci", Scope: store.ScopeWrite, CreatedBy: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.RevokeTokenByID(ctx, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ana", "Ana", "ci", "CI"} {
+		code, b := e.as(t, "luis", http.MethodPost, "/api/0/tokens/", `{"name": "`+name+`", "scope": "write"}`)
+		if code != http.StatusConflict {
+			t.Errorf("luis crea %q = %d %s", name, code, b)
+		}
+	}
+	// Asignar a ana sin kind sigue siendo a la persona.
+	if code, b := e.as(t, "luis", http.MethodPost, "/api/0/issues/"+itoa(e.webIssue)+"/assignee", `{"assignee": "ana"}`); code != http.StatusOK {
+		t.Errorf("asignar a ana = %d %s", code, b)
 	}
 }
 
