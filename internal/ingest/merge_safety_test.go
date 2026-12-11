@@ -92,48 +92,60 @@ func TestMergeNeverHidesAnOpenIssue(t *testing.T) {
 
 // Al separar, el issue que sale vuelve al estado que tenía al fusionarse, no
 // al del que deja. Si mientras estuvo fusionado le llegó un evento que lo
-// habría reabierto (resuelto a mano, o resuelto en la siguiente versión y de
-// una release posterior), sale abierto, y su historial lo dice como una
-// regresión: el último cambio de estado acaba en el estado que tiene.
+// habría reabierto, con la regla de la ingesta (resuelto a mano; resuelto en
+// la siguiente versión y de una release posterior, que no cuenta si ese
+// evento es el que crea una release que no es una versión), sale abierto, y
+// su historial lo dice como una regresión de cuando llegó ese evento: el
+// último cambio de estado acaba en el estado que tiene, y el resumen la pone
+// en el periodo en que llegó, no en el de la separación.
 func TestUnmergeGivesBackItsStatus(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
+	arrived := now.Add(-time.Hour)
 	ctx := context.Background()
 	for _, c := range []struct {
-		name        string
-		source      string
-		lateRelease string // la release del evento que llega fusionado; vacío, ninguno
-		want        string
+		name   string
+		source string
+		late   []string // las releases de los eventos que llegan fusionados
+		want   string
 	}{
-		{"silenciado", "silenced", "web@1.0.0", "silenced"},
-		{"resuelto sin eventos después", "resolved", "", "resolved"},
-		{"resuelto con eventos después", "resolved", "web@1.0.0", "open"},
-		{"resuelto en la siguiente, evento de la misma release", "resolved_next", "web@1.0.0", "resolved_next"},
-		{"resuelto en la siguiente, evento de una release posterior", "resolved_next", "web@1.1.0", "open"},
+		{"silenciado", "silenced", []string{"web@1.0.0"}, "silenced"},
+		{"resuelto sin eventos después", "resolved", nil, "resolved"},
+		{"resuelto con eventos después", "resolved", []string{"web@1.0.0"}, "open"},
+		{"resuelto en la siguiente, evento de la misma release", "resolved_next", []string{"web@1.0.0"}, "resolved_next"},
+		{"resuelto en la siguiente, evento de una release posterior", "resolved_next", []string{"web@1.1.0"}, "open"},
+		// Un SHA no se lee como versión: el evento que lo estrena puede ser de
+		// un cliente que no ha actualizado, y no reabre; el siguiente, sí.
+		{"resuelto en la siguiente, evento que estrena un SHA", "resolved_next", []string{"c0ffee1"}, "resolved_next"},
+		{"resuelto en la siguiente, segundo evento del SHA", "resolved_next", []string{"c0ffee1", "c0ffee1"}, "open"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := newBatchEnv(t, now)
+			// Los dos llegan hace tres horas, y con ellos su release.
+			e := newBatchEnv(t, now.Add(-3*time.Hour))
 			target := e.issueOf(t, tracedEvent("exception", "", "", "u1", now.Add(-3*time.Hour)))
 			source := e.issueOf(t, tracedEvent("service log", "", "", "u2", now.Add(-3*time.Hour)))
 			setStatus(t, e, source, c.source)
 			// Se resolvió hace dos horas, después de que llegara su evento.
-			if _, err := e.s.Pool().Exec(ctx, `UPDATE issues SET resolved_at = $2 WHERE id = $1 AND resolved_at IS NOT NULL`,
-				source, now.Add(-2*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := e.s.Pool().Exec(ctx, `UPDATE events SET received_at = $2 WHERE issue_id = $1`,
-				source, now.Add(-3*time.Hour)); err != nil {
-				t.Fatal(err)
+			for _, q := range []string{
+				`UPDATE issues SET resolved_at = $2 WHERE id = $1 AND resolved_at IS NOT NULL`,
+				`UPDATE issue_status_changes SET created_at = $2 WHERE issue_id = $1`,
+			} {
+				if _, err := e.s.Pool().Exec(ctx, q, source, now.Add(-2*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := e.s.MergeIssues(ctx, target, []int64{source}, byAna); err != nil {
 				t.Fatal(err)
 			}
-			if c.lateRelease != "" {
-				late := tracedEvent("service log", "", "", "u3", now.Add(-time.Hour))
-				late.Release = c.lateRelease
+			// Los eventos fusionados llegan hace una hora; se separa ahora.
+			e.in.now = func() time.Time { return arrived }
+			for i, rel := range c.late {
+				late := tracedEvent("service log", "", "", fmt.Sprintf("u%d", 3+i), arrived.Add(-time.Minute))
+				late.Release = rel
 				if _, errs := e.oneByOne(t, []*event.Event{late}, DefaultLimits()); errs[0] != nil {
 					t.Fatal(errs[0])
 				}
 			}
+			e.in.now = func() time.Time { return now }
 			split, err := e.s.UnmergeIssue(ctx, target, onlyFingerprint(t, e, target), byAna, tagsOf)
 			if err != nil {
 				t.Fatal(err)
@@ -157,14 +169,38 @@ func TestUnmergeGivesBackItsStatus(t *testing.T) {
 			if last == nil || last.To != c.want {
 				t.Fatalf("el último cambio de estado del separado: %+v; quiero que acabe en %s", last, c.want)
 			}
-			if c.want == "open" {
-				if last.From != c.source || last.Source != store.SourceIngest || last.Author != nil ||
-					last.Release == nil || *last.Release != c.lateRelease {
-					t.Errorf("la vuelta a abierto: %+v; quiero %s → open de la ingesta con %s", last, c.source, c.lateRelease)
+			regressedIn := func(start, end time.Time) bool {
+				t.Helper()
+				list, _, err := e.s.DigestRegressions(ctx, 1, start, end, 10)
+				if err != nil {
+					t.Fatal(err)
 				}
-				if split.LastRegression == nil {
-					t.Error("el separado no dice cuándo volvió")
+				for _, is := range list {
+					if is.ID == split.ID {
+						return true
+					}
 				}
+				return false
+			}
+			if c.want != "open" {
+				if regressedIn(now.Add(-3*time.Hour), now.Add(time.Hour)) {
+					t.Error("el resumen lo cuenta como regresión sin haber vuelto")
+				}
+				return
+			}
+			rel := c.late[len(c.late)-1]
+			if last.From != c.source || last.Source != store.SourceIngest || last.Author != nil ||
+				last.Release == nil || *last.Release != rel || !last.At.Equal(arrived) {
+				t.Errorf("la vuelta a abierto: %+v; quiero %s → open de la ingesta con %s a las %s", last, c.source, rel, arrived)
+			}
+			if split.LastRegression == nil || !split.LastRegression.Equal(arrived) {
+				t.Errorf("el separado volvió a las %v; quiero %s", split.LastRegression, arrived)
+			}
+			if !regressedIn(arrived.Add(-30*time.Minute), arrived.Add(30*time.Minute)) {
+				t.Error("el resumen del periodo en que llegó el evento no trae la regresión")
+			}
+			if regressedIn(now.Add(-time.Minute), now.Add(time.Hour)) {
+				t.Error("el resumen del periodo de la separación trae una regresión que fue antes")
 			}
 		})
 	}

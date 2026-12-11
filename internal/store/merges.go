@@ -505,8 +505,19 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 			}
 		}
 		if back != nil {
-			if err := RecordRegression(ctx, tx, newID, resolvedStatus, back.release); err != nil {
+			// Con la hora del evento que la reabrió, no la de la separación: es
+			// cuando volvió, y el resumen la pone en ese periodo.
+			if err := enqueueSync(ctx, tx, newID, "open", SourceIngest); err != nil {
 				return err
+			}
+			var rel *string
+			if back.release != "" {
+				rel = &back.release
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO issue_status_changes (issue_id, source, from_status, to_status, release, created_at)
+				VALUES ($1, $2, $3, 'open', $4, $5)`, newID, SourceIngest, resolvedStatus, rel, back.at); err != nil {
+				return fmt.Errorf("record regression: %w", err)
 			}
 			if _, err := tx.Exec(ctx, `UPDATE issues SET last_regressed_at = $2 WHERE id = $1`, newID, back.at); err != nil {
 				return fmt.Errorf("mark regression: %w", err)
@@ -554,33 +565,48 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 type reopening struct {
 	release string
 	at      time.Time
+	// fresh: el evento es el que estrenó su release, como el newRelease de la
+	// ingesta.
+	fresh bool
 }
 
 // reopenedWhileMerged dice si a la huella fp, resuelta al fusionarse, le
 // llegó después un evento que la habría reabierto de no estar fusionada, con
 // la misma regla que la ingesta (ReopenTransition): mira sus eventos
-// guardados recibidos desde que se resolvió, por orden de llegada. Si la
-// retención ya los borró, solo se sabe si se resolvió a mano sin release, que
-// cualquier evento reabre: basta con que se viera después. nil si no.
+// guardados recibidos desde que se resolvió, por orden de llegada. Como en la
+// ingesta, el evento que estrena una release (la vio por primera vez al
+// llegar, y es el primero de la huella con ella) no la cuenta como posterior
+// si no se lee como versión. Si la retención ya los borró, solo se sabe si se
+// resolvió a mano sin release, que cualquier evento reabre: basta con que se
+// viera después. nil si no.
 func reopenedWhileMerged(ctx context.Context, tx db.Tx, issueID, projectID int64, fp string, m mergeIssue) (*reopening, error) {
 	if (m.status != "resolved" && m.status != "resolved_next") || m.resolvedAt == nil {
 		return nil, nil
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT COALESCE(release, ''), received_at FROM events
-		WHERE issue_id = $1 AND fingerprint = $2 AND received_at > $3
-		ORDER BY received_at, id`, issueID, fp, *m.resolvedAt)
+		SELECT COALESCE(e.release, ''), e.received_at, CASE WHEN r.first_seen >= e.received_at THEN 1 ELSE 0 END
+		FROM events e LEFT JOIN releases r ON r.project_id = $4 AND r.version = e.release
+		WHERE e.issue_id = $1 AND e.fingerprint = $2 AND e.received_at > $3
+		ORDER BY e.received_at, e.id`, issueID, fp, *m.resolvedAt, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("read events after resolving: %w", err)
 	}
-	// Cada release una vez, con su primer evento: se leen todas antes de
-	// compararlas, que también consulta.
+	// Cada release una vez como estreno y otra como ya vista, con su primer
+	// evento: se leen todas antes de compararlas, que también consulta.
 	var late []reopening
 	seen := map[string]bool{}
+	type key struct {
+		release string
+		fresh   bool
+	}
+	tried := map[key]bool{}
 	var r reopening
-	if err := db.ForEachRow(rows, []any{&r.release, &r.at}, func() error {
-		if !seen[r.release] {
-			seen[r.release] = true
+	var fresh int
+	if err := db.ForEachRow(rows, []any{&r.release, &r.at, &fresh}, func() error {
+		r.fresh = fresh == 1 && !seen[r.release]
+		seen[r.release] = true
+		if k := (key{r.release, r.fresh}); !tried[k] {
+			tried[k] = true
 			late = append(late, r)
 		}
 		return nil
@@ -595,7 +621,7 @@ func reopenedWhileMerged(ctx context.Context, tx db.Tx, issueID, projectID int64
 	}
 	cmp := func(a, b string) (int, bool, bool, error) { return CompareReleases(ctx, tx, projectID, a, b) }
 	for _, ev := range late {
-		_, reopen, err := ReopenTransition(m.status, str(m.resolvedIn), str(m.fixedIn), ev.release, false, cmp)
+		_, reopen, err := ReopenTransition(m.status, str(m.resolvedIn), str(m.fixedIn), ev.release, ev.fresh, cmp)
 		if err != nil {
 			return nil, err
 		}
