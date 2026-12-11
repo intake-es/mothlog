@@ -72,7 +72,10 @@ func (s *Store) ConvertLegacyEvents(ctx context.Context, o ConvertOptions) (int6
 // convertBatch convierte los siguientes eventos sin convertir con id mayor
 // que after. last es el id del último que ha visto; 0 si no quedaba ninguno.
 func (s *Store) convertBatch(ctx context.Context, after int64, o ConvertOptions) (n int, last int64, err error) {
-	err = db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
+	// La transacción se abre y se confirma sin ctx: cancelado durante el
+	// commit, Postgres puede confirmar el lote mientras el cliente ve el error,
+	// y la cuenta se lo saltaría. Las consultas del lote sí se cortan con ctx.
+	err = db.BeginFunc(context.WithoutCancel(ctx), s.pool, func(tx db.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT id, CAST(data AS text) FROM events
 			WHERE id > $1 AND data_zstd IS NULL

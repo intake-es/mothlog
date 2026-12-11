@@ -214,8 +214,8 @@ func location(f event.Frame, l lang.Lang) string {
 		}
 	}
 	s := codeSpan(file)
-	if f.Function != "" {
-		s += l.T(" in ", " en ") + codeSpan(f.Function)
+	if fn := f.FunctionName(); fn != "" {
+		s += l.T(" in ", " en ") + codeSpan(fn)
 	}
 	if f.Module != "" && f.Module != f.Filename {
 		s += l.T(" (module ", " (módulo ") + codeSpan(f.Module) + ")"

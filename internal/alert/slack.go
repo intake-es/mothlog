@@ -167,7 +167,7 @@ func frameText(f *event.Frame, l lang.Lang) string {
 	}
 	var b strings.Builder
 	b.WriteString(code(truncate(file, maxCodeLine)))
-	if fn := oneLine(f.Function); fn != "" {
+	if fn := oneLine(f.FunctionName()); fn != "" {
 		b.WriteString(l.T(" in ", " en ") + code(truncate(fn, maxCodeLine)))
 	}
 	if line := strings.TrimSpace(f.ContextLine); line != "" {

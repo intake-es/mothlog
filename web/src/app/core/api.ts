@@ -67,6 +67,8 @@ export interface Frame {
   context_line?: string;
   post_context?: string[];
   minified?: { filename: string; lineno: number; colno: number };
+  /** El nombre original de la función, cuando un source map lo da. */
+  original_function?: string;
 }
 
 export interface ExceptionValue {

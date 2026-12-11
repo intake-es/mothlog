@@ -260,7 +260,7 @@ func culprit(ev *event.Event) string {
 	if exc := thrown(ev); exc != nil {
 		for i := len(exc.Frames) - 1; i >= 0; i-- {
 			if f := exc.Frames[i]; isInApp(f) {
-				return truncate(frameLocation(f)+" in "+f.Function, maxTitle)
+				return truncate(frameLocation(f)+" in "+f.FunctionName(), maxTitle)
 			}
 		}
 	}

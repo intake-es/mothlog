@@ -85,6 +85,6 @@
     </div>
   }
   @if (f.frame.minified; as m) {
-    <p class="frame__min">{{ t('stack.minified', { location: m.filename + ':' + m.lineno + ':' + m.colno }) }}</p>
+    <p class="frame__min">{{ f.minifiedFn ? t('stack.minifiedIn', { location: m.filename + ':' + m.lineno + ':' + m.colno, fn: f.minifiedFn }) : t('stack.minified', { location: m.filename + ':' + m.lineno + ':' + m.colno }) }}</p>
   }
 </ng-template>

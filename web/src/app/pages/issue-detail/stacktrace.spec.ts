@@ -184,6 +184,28 @@ describe('stacktrace y breadcrumbs en inglés', () => {
     expect(spanishLeft(el)).toEqual([]);
   });
 
+  it('con source map enseña el nombre original y el minificado junto a su posición', () => {
+    const fixture = TestBed.createComponent(Stacktrace);
+    fixture.componentRef.setInput('exceptions', [
+      {
+        type: 'TypeError',
+        value: 'x',
+        frames: [{ ...app, function: 'Kt', original_function: 'contarUnidades' }],
+      },
+    ] satisfies ExceptionValue[]);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.frame__fn')?.textContent).toBe('contarUnidades');
+    expect(el.querySelector('.frame__min')?.textContent).toBe(
+      'Minified: chunk-Z554BZQ6.js:1:383 in Kt',
+    );
+    lang.set('es');
+    fixture.detectChanges();
+    expect(el.querySelector('.frame__min')?.textContent).toBe(
+      'Minificado: chunk-Z554BZQ6.js:1:383 en Kt',
+    );
+  });
+
   it('sin breadcrumbs lo dice en inglés', () => {
     const fixture = TestBed.createComponent(Breadcrumbs);
     fixture.componentRef.setInput('raw', []);

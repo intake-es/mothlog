@@ -84,6 +84,15 @@ type Frame struct {
 	OriginalFunction string `json:"original_function,omitempty"`
 }
 
+// FunctionName es el nombre de la función que se enseña: el original cuando
+// un source map lo dio y, si no, el que manda el SDK.
+func (f *Frame) FunctionName() string {
+	if f.OriginalFunction != "" {
+		return f.OriginalFunction
+	}
+	return f.Function
+}
+
 type Position struct {
 	Filename string `json:"filename"`
 	Line     int    `json:"lineno"`
