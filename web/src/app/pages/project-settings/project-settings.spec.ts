@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { signInAs } from '../../core/access.testing';
 import type { DefaultAlerts, DroppedStats, Filters, Rule } from '../../core/api';
 import { I18n, lang } from '../../core/i18n';
 import { spanishLeft } from '../../core/i18n.testing';
@@ -85,6 +86,7 @@ describe('ProjectSettingsPage', () => {
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
+    signInAs('admin');
   });
 
   afterEach(() => {
@@ -554,6 +556,37 @@ describe('ProjectSettingsPage', () => {
     expect(fixture.nativeElement.querySelector('[aria-current=page]')?.textContent).toContain(
       'Resumen',
     );
+  });
+
+  it('un miembro solo ve las personas y los tokens, y /settings le lleva a sus tokens', async () => {
+    signInAs('member');
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(ProjectSettingsPage);
+    fixture.detectChanges();
+    // La página y la sección de tokens piden los proyectos; ninguno pide lo de un proyecto.
+    for (const req of http.match('/api/0/projects/')) {
+      req.flush(PROJECTS);
+    }
+    http.expectOne('/api/0/tokens/').flush({ data: [] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(navigate).toHaveBeenCalledWith(['/settings', 'tokens'], { replaceUrl: true });
+    expect(http.match((r) => r.url.includes('/projects/4/'))).toHaveLength(0);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(Array.from(el.querySelectorAll('.tabs__tab')).map((a) => a.textContent?.trim())).toEqual(
+      ['Personas', 'Tokens de API'],
+    );
+    expect(el.querySelector('app-pick')).toBeNull();
+    expect(el.querySelector('.section__lede')?.textContent).toContain('Ves los que has creado tú.');
+  });
+
+  it('un administrador ve las secciones del proyecto y, aparte, las de todos', async () => {
+    const { el } = await render('filters');
+    expect(Array.from(el.querySelectorAll('.tabs__tab')).map((a) => a.textContent?.trim())).toEqual(
+      ['Avisos', 'Filtros', 'Integraciones', 'Resumen', 'Personas', 'Tokens de API'],
+    );
+    expect(el.querySelector('.tabs__sep')).not.toBeNull();
   });
 
   it('cambia de proyecto desde el selector', async () => {

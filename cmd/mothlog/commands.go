@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -25,11 +27,13 @@ const usage = `usage:
   mothlog projects dropped <name> [<days>]  counts what was dropped, by reason (30 days by default)
   mothlog releases new <project> <version> [--env <environment>]  creates the release and, with --env, records a deploy
   mothlog projects rules <name> [<command> …]  lists, creates, edits, deletes and tests its alert rules
-  mothlog tokens create <name>           creates an API token and prints it only once
-  mothlog tokens list                    lists the tokens
+  mothlog tokens create <name> [--scope read|write|admin] [--project <name>…] [--expires <days>|<YYYY-MM-DD>] [--owner <login>]
+                                         creates an API token and prints it only once (read, all projects and no expiry by default)
+  mothlog tokens list                    lists the tokens with their scope, projects, expiry and owner
   mothlog tokens revoke <name>           revokes the active token with that name
-  mothlog people list                    lists who has signed in to the UI
-  mothlog people revoke <login>          ends all of that person's sessions and revokes their apps connected to the MCP (to offboard them)
+  mothlog people list                    lists who has signed in to the UI, with their role
+  mothlog people role <login> admin|member  changes their role; there is always at least one admin
+  mothlog people revoke <login>          ends all of that person's sessions and revokes their apps connected to the MCP and the tokens they created (to offboard them)
   mothlog import sentry --url <server> --org <slug> [--project <slug>…] [--since <date>] [--events <N>] [--dry-run]
                                          imports from Sentry, with the token in SENTRY_IMPORT_TOKEN
   mothlog version                        prints the binary's version, commit and date
@@ -59,10 +63,16 @@ func runCommand(args []string, out io.Writer) error {
 	return tokensCommand(ctx, db, args[1:], out)
 }
 
+const tokensCreateUsage = "usage: mothlog tokens create <name> [--scope read|write|admin] [--project <name>…] [--expires <days>|<YYYY-MM-DD>] [--owner <login>]"
+
 func tokensCommand(ctx context.Context, db *store.Store, args []string, out io.Writer) error {
 	switch {
-	case len(args) == 2 && args[0] == "create":
-		_, secret, err := db.CreateToken(ctx, args[1])
+	case len(args) >= 2 && args[0] == "create":
+		in, err := parseTokenFlags(ctx, db, args[1], args[2:], time.Now())
+		if err != nil {
+			return err
+		}
+		_, secret, err := db.NewToken(ctx, in)
 		if err != nil {
 			return err
 		}
@@ -73,10 +83,23 @@ func tokensCommand(ctx context.Context, db *store.Store, args []string, out io.W
 		if err != nil {
 			return err
 		}
+		names := map[int64]string{}
+		projects, err := db.ListProjects(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range projects {
+			names[p.ID] = p.Name
+		}
 		tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "NAME\tCREATED\tLAST USED\tREVOKED")
+		_, _ = fmt.Fprintln(tw, "NAME\tSCOPE\tPROJECTS\tOWNER\tCREATED\tEXPIRES\tLAST USED\tREVOKED")
 		for _, t := range tokens {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", t.Name, day(&t.CreatedAt), day(t.LastUsedAt), day(t.RevokedAt))
+			owner := "-"
+			if t.CreatedBy != nil {
+				owner = *t.CreatedBy
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.Name, t.Scope, projectNames(t.Projects, names), owner,
+				day(&t.CreatedAt), day(t.ExpiresAt), day(t.LastUsedAt), day(t.RevokedAt))
 		}
 		return tw.Flush()
 	case len(args) == 2 && args[0] == "revoke":
@@ -91,6 +114,80 @@ func tokensCommand(ctx context.Context, db *store.Store, args []string, out io.W
 		return err
 	}
 	return errors.New(usage)
+}
+
+// parseTokenFlags lee las opciones de tokens create. Sin --scope, read; sin
+// --project, todos; sin --expires, no caduca.
+func parseTokenFlags(ctx context.Context, db *store.Store, name string, args []string, now time.Time) (store.TokenInput, error) {
+	in := store.TokenInput{Name: name, Scope: store.ScopeRead}
+	for i := 0; i < len(args); i++ {
+		flag, value, inline := strings.Cut(args[i], "=")
+		if !inline {
+			if i+1 >= len(args) {
+				return in, errors.New(tokensCreateUsage)
+			}
+			i++
+			value = args[i]
+		}
+		switch flag {
+		case "--scope":
+			if !store.ValidScope(value) {
+				return in, fmt.Errorf("the scope is read, write or admin, not %q", value)
+			}
+			in.Scope = value
+		case "--project":
+			p, err := projectByName(ctx, db, value)
+			if err != nil {
+				return in, err
+			}
+			if in.Projects == nil {
+				in.Projects = []int64{}
+			}
+			in.Projects = append(in.Projects, p.ID)
+		case "--expires":
+			at, err := parseExpiry(value, now)
+			if err != nil {
+				return in, err
+			}
+			in.ExpiresAt = &at
+		case "--owner":
+			in.CreatedBy = value
+		default:
+			return in, errors.New(tokensCreateUsage)
+		}
+	}
+	return in, nil
+}
+
+// parseExpiry entiende un número de días desde now o una fecha: ese día, en
+// UTC, el token ya no vale.
+func parseExpiry(s string, now time.Time) (time.Time, error) {
+	if days, err := strconv.Atoi(strings.TrimSuffix(s, "d")); err == nil {
+		if days <= 0 {
+			return time.Time{}, errors.New("--expires needs a positive number of days")
+		}
+		return now.AddDate(0, 0, days), nil
+	}
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--expires is a number of days or a date like 2027-03-01, not %q", s)
+	}
+	return d, nil
+}
+
+func projectNames(ids []int64, names map[int64]string) string {
+	if ids == nil {
+		return "all"
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		if n, ok := names[id]; ok {
+			out[i] = n
+		} else {
+			out[i] = strconv.FormatInt(id, 10)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 func day(t *time.Time) string {

@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import type { Project } from '../../core/api';
 import { lang } from '../../core/i18n';
 import { spanishLeft } from '../../core/i18n.testing';
 import { Browser, type OAuthRequest } from '../../core/oauth';
@@ -15,6 +16,9 @@ const REQUEST: OAuthRequest = {
   scopes: ['read', 'write'],
   expires_at: new Date(Date.now() + 600_000).toISOString(),
 };
+
+const WEB: Project = { id: 1, name: 'web', dsn: 'http://k@example.com/1' };
+const BACKEND: Project = { id: 2, name: 'backend', dsn: 'http://k@example.com/2' };
 
 describe('AuthorizePage', () => {
   let http: HttpTestingController;
@@ -42,6 +46,7 @@ describe('AuthorizePage', () => {
   async function render(
     inputs: { request?: string; error?: string },
     req: OAuthRequest | 404 = REQUEST,
+    projects: Project[] = [WEB],
   ) {
     const fixture = TestBed.createComponent(AuthorizePage);
     for (const [k, v] of Object.entries(inputs)) {
@@ -51,6 +56,7 @@ describe('AuthorizePage', () => {
     http
       .expectOne('/auth/session')
       .flush({ user: { login: 'ana', name: 'Ana' }, methods: ['dev'] });
+    http.expectOne('/api/0/projects/').flush({ data: projects });
     if (inputs.request && !inputs.error) {
       const r = http.expectOne(`/api/0/oauth/requests/${inputs.request}`);
       if (req === 404) {
@@ -98,6 +104,36 @@ describe('AuthorizePage', () => {
     fixture.detectChanges();
     expect(went).toEqual(['http://127.0.0.1:43123/callback?code=x&state=y']);
     expect(el.textContent).toContain('Volviendo a 127.0.0.1:43123');
+  });
+
+  it('con un solo proyecto no pregunta por los proyectos y concede todos', async () => {
+    const { el } = await render({ request: 'abc' });
+    expect(el.querySelector('input[name=projects]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('.btn--primary')?.click();
+    const req = http.expectOne('/api/0/oauth/requests/abc/approve');
+    expect(req.request.body).toEqual({ scopes: ['read'] });
+    req.flush({ redirect_to: 'http://127.0.0.1:43123/callback?code=x&state=y' });
+  });
+
+  it('con varios proyectos deja conceder solo los elegidos, y al menos uno', async () => {
+    const { fixture, el } = await render({ request: 'abc' }, REQUEST, [WEB, BACKEND]);
+    const radios = Array.from(el.querySelectorAll<HTMLInputElement>('input[name=projects]'));
+    expect(radios.map((r) => [r.value, r.checked])).toEqual([
+      ['all', true],
+      ['some', false],
+    ]);
+    radios[1].click();
+    fixture.detectChanges();
+    const allow = el.querySelector<HTMLButtonElement>('.btn--primary');
+    expect(allow?.disabled).toBe(true);
+    expect(el.textContent).toContain('Elige al menos un proyecto');
+    el.querySelector<HTMLInputElement>('input[name=project-2]')?.click();
+    fixture.detectChanges();
+    expect(allow?.disabled).toBe(false);
+    allow?.click();
+    const req = http.expectOne('/api/0/oauth/requests/abc/approve');
+    expect(req.request.body).toEqual({ scopes: ['read'], projects: [2] });
+    req.flush({ redirect_to: 'http://127.0.0.1:43123/callback?code=x&state=y' });
   });
 
   it('sin ningún permiso marcado no deja dar acceso', async () => {

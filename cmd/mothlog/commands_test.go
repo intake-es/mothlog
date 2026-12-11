@@ -54,8 +54,13 @@ func TestTokensCommand(t *testing.T) {
 	if _, err := run("revoke", "claude"); err == nil {
 		t.Error("revocar dos veces no falla")
 	}
-	if _, err := run("create", "claude"); err != nil {
-		t.Errorf("tras revocar, el nombre debería quedar libre: %v", err)
+	// El nombre sigue siendo del revocado, autor de lo que hizo: el nuevo
+	// necesita otro.
+	if _, err := run("create", "claude"); err == nil || !strings.Contains(err.Error(), "already taken") {
+		t.Errorf("tras revocar, el nombre no debería quedar libre: %v", err)
+	}
+	if _, err := run("create", "claude-2"); err != nil {
+		t.Errorf("con otro nombre: %v", err)
 	}
 	if _, err := run("borrar"); err == nil {
 		t.Error("orden desconocida sin error")
@@ -294,5 +299,118 @@ func TestPeopleCommand(t *testing.T) {
 	}
 	if _, err := run("borrar", "ana"); err == nil {
 		t.Error("una orden desconocida no falla")
+	}
+}
+
+func TestTokensCreateOptions(t *testing.T) {
+	db := storetest.NewDB(t)
+	ctx := context.Background()
+	web := db.AddProject(t, "web")
+	if _, err := db.SaveIdentity(ctx, store.Person{Login: "ana", Provider: store.LoginGitHub, Subject: "101"}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := tokensCommand(ctx, db.Store, args, &out)
+		return out.String(), err
+	}
+	out, err := run("create", "agente", "--scope", "write", "--project", "web", "--expires", "90", "--owner=ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ := strings.Cut(out, "\n")
+	tok, err := db.Authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Scope != store.ScopeWrite || !slices.Equal(tok.Projects, []int64{web.ID}) || tok.CreatedBy == nil || *tok.CreatedBy != "ana" ||
+		tok.ExpiresAt == nil || time.Until(*tok.ExpiresAt) < 89*24*time.Hour {
+		t.Errorf("token = %+v", tok)
+	}
+	// Sin opciones: solo leer, todos los proyectos, sin caducidad.
+	out, err = run("create", "lector")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ = strings.Cut(out, "\n")
+	if tok, err := db.Authenticate(ctx, secret); err != nil || tok.Scope != store.ScopeRead || tok.Projects != nil || tok.ExpiresAt != nil {
+		t.Errorf("token por defecto = %+v, %v", tok, err)
+	}
+	for _, args := range [][]string{
+		{"create", "x", "--scope", "owner"},
+		{"create", "x", "--project", "nadie"},
+		{"create", "x", "--expires", "ayer"},
+		{"create", "x", "--expires", "0"},
+		{"create", "x", "--owner", "nadie"},
+		{"create", "x", "--scope"},
+		{"create", "x", "--color", "rojo"},
+		// Como una persona o como otro token: asignar los confundiría.
+		{"create", "ana"},
+		{"create", "Lector"},
+	} {
+		if _, err := run(args...); err == nil {
+			t.Errorf("%v no falla", args)
+		}
+	}
+	out, err = run("list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], "SCOPE") || !strings.Contains(lines[1], "write") || !strings.Contains(lines[1], " web ") ||
+		!strings.Contains(lines[1], " ana ") || !strings.Contains(lines[2], "read") || !strings.Contains(lines[2], " all ") {
+		t.Errorf("list =\n%s", out)
+	}
+	// Con fecha, deja de valer ese día a las 00:00 UTC, como en el panel.
+	out, err = run("create", "con-fecha", "--expires", "2027-06-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ = strings.Cut(out, "\n")
+	want := time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)
+	if tok, err := db.Authenticate(ctx, secret); err != nil || tok.ExpiresAt == nil || !tok.ExpiresAt.Equal(want) {
+		t.Errorf("token con fecha = %+v, %v", tok, err)
+	}
+}
+
+func TestPeopleRoleCommand(t *testing.T) {
+	db := storetest.NewDB(t)
+	ctx := context.Background()
+	run := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := peopleCommand(ctx, db.Store, args, &out, time.Now)
+		return out.String(), err
+	}
+	for _, p := range []store.Person{{Login: "ana", Subject: "101"}, {Login: "luis", Subject: "102"}} {
+		if _, err := db.SaveIdentity(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := run("role", "ana", "member"); err == nil || !strings.Contains(err.Error(), "last admin") {
+		t.Errorf("quitar a la última administradora = %v", err)
+	}
+	if out, err := run("role", "Luis", "admin"); err != nil || !strings.Contains(out, `"luis" is now admin`) {
+		t.Errorf("role = %q, %v", out, err)
+	}
+	if _, err := run("role", "ana", "member"); err != nil {
+		t.Errorf("con otro admin = %v", err)
+	}
+	if _, err := run("role", "luis", "jefe"); err == nil {
+		t.Error("un rol desconocido no falla")
+	}
+	out, err := run("list")
+	if err != nil || !strings.Contains(out, "ROLE") || !strings.Contains(out, "member") || !strings.Contains(out, "admin") {
+		t.Errorf("list =\n%s", out)
+	}
+
+	_, secret, err := db.NewToken(ctx, store.TokenInput{Name: "de-luis", Scope: store.ScopeWrite, CreatedBy: "luis"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("revoke", "luis"); err != nil || !strings.Contains(out, "API tokens revoked: 1") {
+		t.Errorf("revoke = %q, %v", out, err)
+	}
+	if _, err := db.Authenticate(ctx, secret); err == nil {
+		t.Error("el token de luis sigue valiendo")
 	}
 }

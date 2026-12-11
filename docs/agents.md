@@ -14,14 +14,14 @@ The server speaks Streamable HTTP without sessions: each request is a `POST` to 
 One token per agent, with a name that says who it is: it is the author of its comments and status changes.
 
 ```sh
-mothlog tokens create backend-agent   # prints the token (ml_…) only once
+mothlog tokens create backend-agent --scope write   # prints the token (ml_…) only once
 mothlog tokens list
 mothlog tokens revoke backend-agent   # if it leaks or is no longer needed
 ```
 
 With Docker Compose, prefix the commands with `docker compose exec mothlog /mothlog` instead of `mothlog` ([Command line](cli.md)).
 
-Only the token's SHA-256 is stored. Tokens don't have different permissions: with one, the agent reads every error of every project, with what their events carry (users, requests, breadcrumbs), comments and changes states through the MCP, and through the API can also edit filters and alert rules and record releases. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
+Only the token's SHA-256 is stored. Its scope decides what the agent can do: with `read` it only reads errors, with what their events carry (users, requests, breadcrumbs), and the MCP only lists the tools that read; with `write` it also comments, assigns and changes states. An agent seldom needs `admin`. With `--project` it only sees those projects, and with `--expires` it stops working on its own ([API tokens](cli.md#api-tokens)). A person can also create one in the UI, in **Settings → API tokens**. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
 
 ## 2. Connect the client
 
@@ -146,4 +146,4 @@ With `PUBLIC_URL` and a login in the UI (GitHub, OIDC or `UI_DEV_LOGIN`), the MC
 
 With an OAuth token, `tools/list` only shows the tools its scopes allow, and calling another one returns an error that says which scope is missing. What it does goes in the history as the person who granted it, with the client (`"author": {"name": "ana", "kind": "user", "via": "Claude Code"}`, "ana via Claude Code" in the UI), and `assigned:me` and `"assignee": "me"` are that person.
 
-Each person sees their grants in **Connected apps** (their account menu in the UI): the client, its scopes, and when and from which address they were last used (behind a proxy on loopback or on the private network, the last address of `X-Forwarded-For`), and can revoke them. `mothlog people revoke <login>` revokes all of theirs too; signing out of the UI doesn't touch them.
+Each person sees their grants in **Connected apps** (their account menu in the UI): the client, its scopes, and when and from which address they were last used (behind a proxy on loopback or on the private network, the last address of `X-Forwarded-For`), and can revoke them. When granting access, if there is more than one project, the person chooses whether the client sees all of them or only some. `mothlog people revoke <login>` revokes all of theirs too; signing out of the UI doesn't touch them.

@@ -38,6 +38,7 @@ type Options struct {
 }
 
 type handlers struct {
+	routes    []routeInfo
 	st        *store.Store
 	publicURL *url.URL
 	alerts    Alerts
@@ -47,13 +48,19 @@ type handlers struct {
 	lang      lang.Lang
 }
 
-// Register añade las rutas de la API y del MCP a mux.
+// Register añade las rutas de la API y del MCP a mux. Cada ruta pide un
+// alcance (routeScope): leer, escribir o administrar.
 func Register(mux *http.ServeMux, st *store.Store, opts Options) error {
+	_, err := register(mux, st, opts)
+	return err
+}
+
+func register(mux *http.ServeMux, st *store.Store, opts Options) (*handlers, error) {
 	h := &handlers{st: st, alerts: opts.Alerts, integ: opts.Integrations, digests: opts.Digests, channels: opts.Channels, lang: opts.Lang}
 	if opts.PublicURL != "" {
 		u, err := url.Parse(opts.PublicURL)
 		if err != nil || u.Host == "" {
-			return errors.New("PUBLIC_URL is not an absolute URL")
+			return nil, errors.New("PUBLIC_URL is not an absolute URL")
 		}
 		h.publicURL = u
 	}
@@ -65,7 +72,11 @@ func Register(mux *http.ServeMux, st *store.Store, opts Options) error {
 	if mcpAuth == nil {
 		mcpAuth = auth
 	}
-	route := func(pattern string, f http.HandlerFunc) { mux.Handle(pattern, auth(f)) }
+	route := func(pattern string, f http.HandlerFunc) {
+		need := routeScope(pattern)
+		h.routes = append(h.routes, routeInfo{Pattern: pattern, Scope: need})
+		mux.Handle(pattern, auth(h.guard(need, f)))
+	}
 
 	route("GET /api/0/projects/{$}", h.projects)
 	for _, p := range []string{"/api/0/projects/{id}/filters", "/api/0/projects/{id}/filters/{$}"} {
@@ -92,10 +103,11 @@ func Register(mux *http.ServeMux, st *store.Store, opts Options) error {
 	h.registerMonitors(route)
 	h.registerUptime(route)
 	route("GET /api/0/integrations/{$}", h.integrations)
+	h.registerPeople(route)
 	mcpHandler := mcpserver.Handler(st, mcpserver.Options{
 		Lang:   opts.Lang,
 		Actor:  actorFrom,
-		Scopes: scopesFrom,
+		Scopes: mcpScopes,
 		IssueURL: func(ctx context.Context, id int64) string {
 			base, _ := ctx.Value(baseURLKey{}).(string)
 			return base + "/issues/" + strconv.FormatInt(id, 10)
@@ -105,12 +117,12 @@ func Register(mux *http.ServeMux, st *store.Store, opts Options) error {
 			return base
 		},
 	})
-	mux.Handle("/mcp", mcpAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/mcp", mcpAuth(h.guardMCP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), baseURLKey{}, h.baseURL(r).String())
 		mcpHandler.ServeHTTP(w, r.WithContext(ctx))
-	})))
+	}))))
 	mux.HandleFunc("GET /llms.txt", h.llms)
-	return nil
+	return h, nil
 }
 
 type projectJSON struct {
@@ -395,6 +407,8 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrNotOwner):
 		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, store.ErrLastAdmin):
+		writeError(w, http.StatusConflict, err.Error())
 	default:
 		slog.ErrorContext(r.Context(), "api", "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")

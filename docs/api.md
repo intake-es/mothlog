@@ -1,6 +1,24 @@
 # API
 
-The REST API (`/api/0/`) takes an API token in `Authorization: Bearer <token>` ([API tokens](cli.md#api-tokens)), or the UI's session cookie. Tokens are all equal: with one, you read every error of every project, with what their events carry (users, requests, breadcrumbs), and can comment, assign, change states, edit filters and alert rules and record releases. The [MCP server](agents.md) runs the same queries.
+The REST API (`/api/0/`) takes an API token in `Authorization: Bearer <token>` ([API tokens](cli.md#api-tokens)), or the UI's session cookie. With either, you read errors with what their events carry (users, requests, breadcrumbs). The [MCP server](agents.md) runs the same queries.
+
+## Permissions
+
+What a caller can do depends on its scope:
+
+| Scope | Who has it | What it can do |
+|---|---|---|
+| `read` | tokens created with it | every `GET` route |
+| `write` | members, and tokens created with it | also comment, assign, change states, create the Linear issue, and record releases and deploys (what CI does) |
+| `admin` | admins, and tokens created with it | also everything else: projects, filters, alert rules, digests, monitors, integrations, people and tokens |
+
+A route that needs more than the caller has returns 403 with what it needs (`"this needs the admin scope and this token has write"`). A token never does more than its owner can today: if an admin who created an `admin` token becomes a member, the token works as `write`.
+
+What an admin does for the whole install rather than for a project, such as changing someone's role or revoking their access, needs a session or an `admin` token for all projects: a token limited to some projects gets 403 there, even an `admin` one.
+
+A token limited to some projects only sees those: the others don't show up in lists, searches, `assigned:`, tags, releases or monitors, and their issues and routes (`/api/0/projects/{id}/…`) are 404, as if they didn't exist. The same goes for the MCP, and for an OAuth grant limited to some projects when it was given.
+
+A token stops working on its expiry date (401), and when its owner is revoked with `mothlog people revoke` or from **Settings → People**. Tokens created before roles existed are `admin`, for every project, without an expiry or an owner, and keep working as before.
 
 ```sh
 curl -H "Authorization: Bearer $MOTHLOG_TOKEN" 'https://errors.example.com/api/0/issues/?query=is:open+browser:Safari'
@@ -12,6 +30,13 @@ Lists return `{"data": [...], "next_cursor": "..."}`: for the next page, pass `c
 
 | Route | What it returns |
 |---|---|
+| `GET /api/0/me/` | who is calling: `kind` (`session`, `token` or `oauth`), `name`, `scope`, `role` with a session, and `projects`, the ids it sees (`null`, all) |
+| `GET /api/0/people/` | who has signed in to the UI, with their `role` (`admin` or `member`) |
+| `PATCH /api/0/people/{login}/` | changes their role with `{"role": "admin\|member"}` (admin); 409 if they are the last admin |
+| `POST /api/0/people/{login}/revoke/` | ends their sessions and revokes their MCP apps and the tokens they created (admin); returns how many `grants` and `tokens` |
+| `GET /api/0/tokens/` | API tokens with their `scope`, `projects` (`null`, all), `expires_at`, `expired`, `created_by`, `last_used_at` and `revoked_at`: an admin sees all of them; a member, the ones they created; an `admin` token limited to some projects, only those that see no other projects |
+| `POST /api/0/tokens/` | creates one with `{"name": "...", "scope": "read\|write\|admin", "projects": [1, 2], "expires_at": "2027-03-01T00:00:00Z"}` (`projects` and `expires_at` `null` for all and never) and returns it with its `secret`, only this once (201). Nobody creates a token with more scope or more projects than they have: only admins create `admin` tokens. With a token, only an `admin` one can manage tokens; the new token belongs to the same person and can't expire later than it, and a token without an owner can't create tokens (403). The name can't be a person's login or another token's, even a revoked one (409) |
+| `DELETE /api/0/tokens/{id}/` | revokes it (204); a member, only their own; a token, only those it can list (404 for the rest) |
 | `GET /api/0/projects/` | each project's id, name, DSN and own Linear labels (`linear_label_ids`) |
 | `GET /api/0/issues/?project=&status=&query=&sort=&cursor=&limit=&daily=&environment=` | issues, with `user_count`, the distinct affected users; `query` uses the [search language](#search); `status` is `open`, `resolved`, `resolved_next`, `silenced` or `all`, and empty is `open` unless `query` has an `is:`; `sort`, `last_seen` (default), `first_seen` or `count`; `project`, id or name; with `daily=1`, each issue has `daily`, its events per day over the last 14 days as in the detail; with `environment`, only issues with events in that environment, and their events, first and last seen and `daily` are those of that environment (`user_count` is still the total) |
 | `GET /api/0/issues/{id}/?environment=` | the issue with its latest event, events per day over the last 14 days, the most frequent values of environment, release, user and `organization_id`, its `first_release`, `last_release` and `fixed_in_release`, and its `links` to Linear and GitHub with their state there; with `environment`, all of it for that environment |

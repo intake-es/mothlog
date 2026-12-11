@@ -1,0 +1,88 @@
+<section class="section">
+  <div class="section__head">
+    <div>
+      <h2 class="section__title">{{ t('people.title') }}</h2>
+      <p class="section__lede">{{ t('people.lede') }}</p>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="state state--error" role="alert">
+      <svg appIcon="warning-circle" weight="duotone"></svg>
+      <p class="state__title">{{ t('people.error') }}</p>
+      <p class="state__text">{{ error() }}</p>
+      <button type="button" class="btn" (click)="load()">{{ t('common.retry') }}</button>
+    </div>
+  } @else if (people() === null) {
+    <div class="card group" aria-busy="true" [attr.aria-label]="t('people.loading')">
+      <span class="sp-skeleton" style="width: 40%; height: 0.8rem"></span>
+    </div>
+  } @else if (rows().length === 0) {
+    <div class="note">
+      <svg appIcon="users"></svg>
+      <p class="note__text">{{ t('people.empty') }}</p>
+    </div>
+  } @else {
+    <ul class="card people" role="list">
+      @for (r of rows(); track r.p.login) {
+        <li class="person">
+          <app-avatar [who]="{ name: r.p.login, kind: 'user', display_name: r.p.name, avatar_url: r.p.avatar_url }" [size]="32" />
+          <div class="person__body">
+            <p class="person__name">
+              {{ r.p.name }}
+              @if (r.you) {
+                <span class="sp-badge sp-badge--sm sp-badge--gray">{{ t('people.you') }}</span>
+              }
+            </p>
+            <p class="person__meta">
+              <span class="mono">{{ r.p.login }}</span>
+              <span aria-hidden="true"> · </span>
+              <time [attr.datetime]="r.p.last_login_at" [attr.title]="r.seenTitle">{{ r.seen }}</time>
+            </p>
+          </div>
+          @if (access.isAdmin()) {
+            <span class="person__role" [attr.title]="r.lastAdmin ? t('people.lastAdmin') : null">
+              @if (r.lastAdmin) {
+                <span class="sp-badge">{{ t('role.admin') }}</span>
+              } @else {
+                <app-pick
+                  [icon]="r.admin ? 'shield-check' : 'user'"
+                  [label]="t('people.role', { login: r.p.login })"
+                  [options]="roles()"
+                  [value]="r.p.role"
+                  align="end"
+                  (changed)="setRole(r.p, $event)"
+                />
+              }
+            </span>
+            <button type="button" class="btn person__revoke" [disabled]="saving() === r.p.login" (click)="ask(r.p)">
+              {{ t('people.revoke') }}
+            </button>
+          } @else {
+            <span class="sp-badge" [class.sp-badge--gray]="!r.admin">{{ t(r.admin ? 'role.admin' : 'role.member') }}</span>
+          }
+        </li>
+      }
+    </ul>
+    @if (notice()) {
+      <p class="people__notice" role="status">{{ notice() }}</p>
+    }
+    @if (access.isAdmin()) {
+      <p class="field__hint people__cli">{{ cli().before }}<code>{{ t('people.cliCmd') }}</code>{{ cli().after }}</p>
+    }
+  }
+</section>
+
+@if (confirming(); as p) {
+  <app-confirm-dialog
+    [heading]="t('people.revokeTitle', { login: p.login })"
+    [text]="t('people.revokeText')"
+    [confirmLabel]="t('people.revokeConfirm')"
+    [cancelLabel]="t('people.cancel')"
+    [busyLabel]="t('people.revoking')"
+    [busy]="revoking()"
+    [error]="revokeError()"
+    (confirmed)="revoke()"
+    (cancelled)="confirming.set(null)"
+  />
+}

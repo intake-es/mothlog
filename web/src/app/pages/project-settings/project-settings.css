@@ -33,6 +33,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   margin-bottom: 1.75rem;
   padding: 0.2rem;
@@ -63,6 +64,14 @@
 
 .tabs__tab:hover {
   color: var(--text);
+}
+
+.tabs__sep {
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin: 0 0.25rem;
+  background: var(--border-strong);
 }
 
 .tabs__tab[aria-current='page'] {

@@ -39,6 +39,8 @@
                 </span>
               </div>
               <p class="app__meta">
+                <span>{{ r.projects }}</span>
+                <span aria-hidden="true"> · </span>
                 <time [attr.datetime]="r.g.created_at" [attr.title]="r.connectedTitle">{{ r.connected }}</time>
                 <span aria-hidden="true"> · </span>
                 @if (r.g.last_used_at) {

@@ -52,6 +52,9 @@ type memStore struct {
 	vanish map[string]bool
 	// releases son las versiones creadas, con su despliegue más reciente.
 	releases map[string]*store.Release
+	// token es lo que da apiToken; vacío, admin para todos los proyectos,
+	// como los tokens de antes de los permisos.
+	token store.Token
 }
 
 const apiToken = "ie_token-de-la-api"
@@ -151,8 +154,8 @@ func (m *memStore) DeleteSourceMapsBefore(_ context.Context, t time.Time) (int64
 	return n, nil
 }
 
-func (m *memStore) ProjectByName(_ context.Context, name string) (store.Project, error) {
-	if name != "web" && name != "front" {
+func (m *memStore) ProjectByName(ctx context.Context, name string) (store.Project, error) {
+	if name != "web" && name != "front" || !store.ProjectVisible(ctx, webID) {
 		return store.Project{}, store.ErrNotFound
 	}
 	return store.Project{ID: webID, Name: name}, nil
@@ -162,7 +165,10 @@ func (m *memStore) Authenticate(_ context.Context, secret string) (store.Token, 
 	if secret != apiToken {
 		return store.Token{}, store.ErrNotFound
 	}
-	return store.Token{Name: "api"}, nil
+	if m.token.Scope != "" {
+		return m.token, nil
+	}
+	return store.Token{Name: "api", Scope: store.ScopeAdmin}, nil
 }
 
 func (m *memStore) PutUploadChunks(_ context.Context, chunks map[string][]byte) error {

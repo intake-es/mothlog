@@ -44,10 +44,23 @@ More in [Releases, deploys and environments](sdks.md#releases-deploys-and-enviro
 API tokens open the [REST API](api.md) and the [MCP server](agents.md):
 
 ```sh
-mothlog tokens create claude   # prints the token (ml_…) only once; only its SHA-256 is stored
-mothlog tokens list            # name, created, last used and revoked
+mothlog tokens create claude --scope write --project web --expires 90   # prints the token (ml_…) only once; only its SHA-256 is stored
+mothlog tokens list            # name, scope, projects, owner, created, expiry, last used and revoked
 mothlog tokens revoke claude   # revokes the active token with that name
 ```
+
+`tokens create` takes:
+
+- `--scope read|write|admin`: `read` (the default) only reads; `write` also comments, assigns, changes states and records releases and deploys; `admin` can do everything an admin can ([Permissions](api.md#permissions)).
+- `--project <name>`, repeatable: the token only sees those projects. Without it, all of them, including the ones created later.
+- `--expires <days>` or `--expires <YYYY-MM-DD>`: it stops working after that many days, or on that date at 00:00 UTC, the same as a date picked in the UI. Without it, it doesn't expire.
+- `--owner <login>`: the person it belongs to. It never does more than they can, and is revoked with them. Without it, it belongs to no one.
+
+People create their own in the UI, in **Settings → API tokens**, where the expiry proposes 90 days.
+
+A token's name can't be a person's login or the name of another token, even a revoked one: assigning issues and authoring comments tell them apart by name. To replace a token, give the new one another name. The other way round, someone who signs in with a token's name as their login is saved as `<login>~2`, as when two people share a login, so assigning to that name still means the token.
+
+Tokens created here have no owner unless `--owner` is given. Like tokens from before roles existed, they aren't capped by anyone's role and aren't revoked with anyone, so they can't create tokens through the API: that needs a session or a token with an owner.
 
 A token's name is who it is: it is the author of its comments and status changes, and how an agent is assigned an issue. Tokens created before the rename to Mothlog start with `ie_` and still work.
 
@@ -56,9 +69,12 @@ A token's name is who it is: it is the author of its comments and status changes
 ## People
 
 ```sh
-mothlog people list             # who has signed in to the UI: login, name, provider, id, last sign-in and revocation
-mothlog people revoke <login>   # ends all their sessions and revokes the apps they connected to the MCP
+mothlog people list             # who has signed in to the UI: login, role, name, provider, id, last sign-in and revocation
+mothlog people role <login> admin|member   # changes their role
+mothlog people revoke <login>   # ends all their sessions and revokes the apps they connected to the MCP and the tokens they created
 ```
+
+A member sees, comments, assigns and changes states; an admin also manages projects, filters, alert rules, digests, monitors, integrations, people and tokens. On a new install, the first person to sign in is an admin and the rest are members; on an upgrade, everyone who had already signed in is an admin. There is always at least one admin: `people role` won't take the role from the last one. Admins also change roles in **Settings → People**.
 
 `people revoke` is the step to remove someone ([Removing someone](configuration.md#removing-someone)).
 

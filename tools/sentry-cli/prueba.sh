@@ -44,7 +44,7 @@ export SOURCEMAP_UPLOAD_TOKEN
 clave=$("$trabajo/mothlog" projects create front | sed -E 's#^https?://([^@]+)@.*/([0-9]+)$#\1 \2#')
 id=${clave#* }
 clave=${clave% *}
-api_token=$("$trabajo/mothlog" tokens create prueba-sentry-cli | head -n 1)
+api_token=$("$trabajo/mothlog" tokens create prueba-sentry-cli --scope write | head -n 1)
 
 "$trabajo/mothlog" >"$trabajo/servidor.log" 2>&1 &
 servidor=$!

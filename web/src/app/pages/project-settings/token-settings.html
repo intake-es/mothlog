@@ -1,0 +1,191 @@
+<section class="section">
+  <div class="section__head">
+    <div>
+      <h2 class="section__title">{{ t('tokens.title') }}</h2>
+      <p class="section__lede">
+        {{ t('tokens.lede') }}
+        @if (!access.isAdmin()) {
+          {{ t('tokens.ledeMember') }}
+        }
+      </p>
+    </div>
+    @if (tokens() !== null && !draft()) {
+      <button type="button" class="btn btn--primary" (click)="open()">
+        <svg appIcon="plus"></svg>
+        {{ t('tokens.new') }}
+      </button>
+    }
+  </div>
+
+  @if (secret(); as s) {
+    <div class="card group secret" role="status">
+      <p class="group__title">{{ t('tokens.created.title') }}</p>
+      <p class="group__hint">{{ t('tokens.created.text') }}</p>
+      <div class="secret__row">
+        <code class="secret__value" [attr.aria-label]="s.name">{{ s.value }}</code>
+        <button type="button" class="btn" (click)="copy(s.value)">
+          <svg [appIcon]="copied() ? 'check' : 'copy'"></svg>
+          {{ copied() ? t('tokens.copied') : t('tokens.copy') }}
+        </button>
+        <button type="button" class="btn" (click)="secret.set(null)">{{ t('tokens.done') }}</button>
+      </div>
+    </div>
+  }
+
+  @if (draft(); as d) {
+    <form class="card editor" (submit)="$event.preventDefault(); create()">
+      <div class="group">
+        <label class="field">
+          <span class="field__label">{{ t('tokens.name') }}</span>
+          <input
+            class="input"
+            name="name"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="100"
+            [value]="d.name"
+            (input)="patch({ name: $any($event.target).value })"
+          />
+          <span class="field__hint">{{ t('tokens.nameHint') }}</span>
+        </label>
+      </div>
+
+      <fieldset class="group">
+        <legend class="group__title">{{ t('tokens.scope') }}</legend>
+        <div class="choices">
+          @for (s of scopes(); track s.value) {
+            <label class="choice">
+              <input type="radio" name="scope" [value]="s.value" [checked]="d.scope === s.value" (change)="patch({ scope: s.value })" />
+              <svg class="choice__icon" [appIcon]="s.icon"></svg>
+              <span class="choice__text">
+                <span class="choice__label">{{ t(s.label) }}</span>
+                <span class="choice__hint">{{ t(s.hint) }}</span>
+              </span>
+            </label>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend class="group__title">{{ t('tokens.projects') }}</legend>
+        <div class="choices">
+          <label class="choice">
+            <input type="radio" name="projects" value="all" [checked]="d.allProjects" (change)="patch({ allProjects: true })" />
+            <span class="choice__text">
+              <span class="choice__label">{{ t('tokens.allProjects') }}</span>
+              <span class="choice__hint">{{ t('tokens.allProjectsHint') }}</span>
+            </span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="projects" value="some" [checked]="!d.allProjects" (change)="patch({ allProjects: false })" />
+            <span class="choice__text">
+              <span class="choice__label">{{ t('tokens.someProjects') }}</span>
+            </span>
+          </label>
+        </div>
+        @if (!d.allProjects) {
+          <div class="project-list">
+            @for (p of projects(); track p.id) {
+              <label class="check">
+                <input type="checkbox" [name]="'project-' + p.id" [checked]="d.projects.has(p.id)" (change)="toggleProject(p.id, $any($event.target).checked)" />
+                {{ p.name }}
+              </label>
+            }
+            @if (d.projects.size === 0) {
+              <p class="field__hint">{{ t('tokens.noProject') }}</p>
+            }
+          </div>
+        }
+      </fieldset>
+
+      <div class="group">
+        <label class="check">
+          <input type="checkbox" class="switch" role="switch" name="expires" [checked]="d.expires" (change)="patch({ expires: $any($event.target).checked })" />
+          <span class="check__strong">{{ t('tokens.expires') }}</span>
+          @if (d.expires) {
+            <input
+              type="date"
+              class="input input--date"
+              name="expires_on"
+              [attr.aria-label]="t('tokens.expiryDate')"
+              [min]="minDate()"
+              [value]="d.date"
+              (change)="patch({ date: $any($event.target).value })"
+            />
+          } @else {
+            <span class="muted">{{ t('tokens.never') }}</span>
+          }
+        </label>
+        <p class="group__hint">{{ t('tokens.expiresHint') }}</p>
+      </div>
+
+      <div class="group row-end editor__actions">
+        @if (createError()) {
+          <p class="err" role="alert">{{ createError() }}</p>
+        }
+        <button type="button" class="btn" [disabled]="creating()" (click)="draft.set(null)">{{ t('tokens.cancel') }}</button>
+        <button type="submit" class="btn btn--primary" [disabled]="creating() || invalid()">
+          {{ creating() ? t('tokens.creating') : t('tokens.create') }}
+        </button>
+      </div>
+    </form>
+  }
+
+  @if (error()) {
+    <div class="state state--error" role="alert">
+      <svg appIcon="warning-circle" weight="duotone"></svg>
+      <p class="state__title">{{ t('tokens.error') }}</p>
+      <p class="state__text">{{ error() }}</p>
+      <button type="button" class="btn" (click)="load()">{{ t('common.retry') }}</button>
+    </div>
+  } @else if (tokens() === null) {
+    <div class="card group" aria-busy="true" [attr.aria-label]="t('tokens.loading')">
+      <span class="sp-skeleton" style="width: 40%; height: 0.8rem"></span>
+    </div>
+  } @else if (rows().length === 0 && !draft()) {
+    <div class="state">
+      <svg appIcon="key" weight="duotone"></svg>
+      <p class="state__title">{{ t('tokens.empty.title') }}</p>
+      <p class="state__text">{{ t('tokens.empty.text') }}</p>
+    </div>
+  } @else if (rows().length) {
+    <ul class="card tokens" role="list">
+      @for (r of rows(); track r.tok.id) {
+        <li class="token" [class.token--off]="!r.active">
+          <svg class="token__icon" appIcon="robot"></svg>
+          <div class="token__body">
+            <div class="token__head">
+              <h3 class="token__name mono">{{ r.tok.name }}</h3>
+              <span class="sp-badge sp-badge--sm" [class]="r.badge">{{ t(r.scope) }}</span>
+            </div>
+            <p class="token__meta">
+              <span>{{ r.projects }}</span>
+              <span aria-hidden="true"> · </span>
+              <span [class.token__status--off]="!r.active">{{ r.status }}</span>
+            </p>
+            <p class="token__meta token__meta--sub">
+              <time [attr.datetime]="r.tok.created_at" [attr.title]="r.metaTitle">{{ r.meta }}</time>
+            </p>
+          </div>
+          @if (!r.tok.revoked_at) {
+            <button type="button" class="btn token__revoke" (click)="ask(r.tok)">{{ t('tokens.revoke') }}</button>
+          }
+        </li>
+      }
+    </ul>
+  }
+</section>
+
+@if (confirming(); as tok) {
+  <app-confirm-dialog
+    [heading]="t('tokens.revokeTitle', { name: tok.name })"
+    [text]="t('tokens.revokeText')"
+    [confirmLabel]="t('tokens.revokeConfirm')"
+    [cancelLabel]="t('tokens.cancel')"
+    [busyLabel]="t('tokens.revoking')"
+    [busy]="revoking()"
+    [error]="revokeError()"
+    (confirmed)="revoke()"
+    (cancelled)="confirming.set(null)"
+  />
+}

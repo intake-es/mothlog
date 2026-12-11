@@ -237,7 +237,7 @@ type MonitorFilter struct {
 // sus últimos check-ins.
 func (s *Store) ListMonitors(ctx context.Context, f MonitorFilter) ([]Monitor, error) {
 	var args []any
-	where := []string{"true"}
+	where := []string{"true" + projectScopeSQL(ctx, "m.project_id")}
 	if f.Project != "" {
 		p, err := s.ProjectByRef(ctx, f.Project)
 		if err != nil {
@@ -306,7 +306,7 @@ func (s *Store) ListMonitors(ctx context.Context, f MonitorFilter) ([]Monitor, e
 // Monitor busca el monitor por proyecto y slug.
 func (s *Store) Monitor(ctx context.Context, projectID int64, slug string) (Monitor, error) {
 	m, err := scanMonitor(s.pool.QueryRow(ctx, `SELECT `+monitorColumns+monitorFrom+`
-		WHERE m.project_id = $1 AND m.slug = $2`, projectID, slug))
+		WHERE m.project_id = $1 AND m.slug = $2`+projectScopeSQL(ctx, "m.project_id"), projectID, slug))
 	if errors.Is(err, db.ErrNoRows) {
 		return Monitor{}, ErrNotFound
 	}

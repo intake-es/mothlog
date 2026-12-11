@@ -97,8 +97,13 @@ func TestPeopleAndAssign(t *testing.T) {
 			t.Errorf("asignar a %+v: %v", bad, err)
 		}
 	}
-	// Un nombre que es de una persona y de un token necesita el tipo.
-	if _, _, err := s.CreateToken(ctx, "ana"); err != nil {
+	// Un nombre que es de una persona y de un token necesita el tipo. Ya no se
+	// crea un token así ni entra nadie con el nombre de un token, pero puede
+	// venir de antes: se guarda tal cual.
+	if _, _, err := s.CreateToken(ctx, "ana"); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("token con el login de ana: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO api_tokens (name, token_sha256) VALUES ('ana', $1)`, hashToken("ml_de-antes")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AssignIssue(ctx, issue, &Actor{Name: "ana"}, ui); !errors.Is(err, ErrInvalid) {
@@ -157,8 +162,12 @@ func TestPeopleAndAssign(t *testing.T) {
 	if err != nil || got.Assignee == nil || got.Assignee.Name != "agente" || got.Assignee.Active {
 		t.Errorf("token revocado = %+v, %v", got.Assignee, err)
 	}
-	// Un token nuevo con el mismo nombre no es el de la asignación.
-	if _, _, err := s.CreateToken(ctx, "agente"); err != nil {
+	// Un token nuevo con el mismo nombre no es el de la asignación. Ya no se
+	// crea así, pero los hay de antes: se guarda tal cual.
+	if _, _, err := s.CreateToken(ctx, "agente"); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("token con el nombre de uno revocado: %v", err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO api_tokens (name, token_sha256) VALUES ('agente', $1)`, hashToken("ml_agente-de-antes")); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Issue(ctx, other); got.Assignee.Active {

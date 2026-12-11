@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/intake-es/mothlog/internal/store"
 )
@@ -17,6 +18,16 @@ type Principal struct {
 	// Via es el cliente de OAuth y Scopes, sus permisos; solo con Kind "oauth".
 	Via    string
 	Scopes []string
+	// Scope es lo que puede hacer: store.ScopeRead, ScopeWrite o ScopeAdmin.
+	// Con sesión lo pone la API según el rol de la persona; vacío, solo leer.
+	Scope string
+	// Projects son los proyectos que ve; nil, todos.
+	Projects []int64
+	// TokenID es el token de la API, y Owner, el login de quien lo creó.
+	TokenID int64
+	Owner   string
+	// ExpiresAt es cuándo deja de valer el token; nil, nunca.
+	ExpiresAt *time.Time
 }
 
 // Authenticator reconoce una forma de autenticarse. Devuelve ok=false si la
@@ -49,7 +60,11 @@ func BearerToken(st *store.Store) Authenticator {
 		if err != nil {
 			return Principal{}, false, err
 		}
-		return Principal{Kind: "token", Name: t.Name}, true, nil
+		owner := ""
+		if t.CreatedBy != nil {
+			owner = *t.CreatedBy
+		}
+		return Principal{Kind: "token", Name: t.Name, Scope: t.Scope, Projects: t.Projects, TokenID: t.ID, Owner: owner, ExpiresAt: t.ExpiresAt}, true, nil
 	}
 }
 

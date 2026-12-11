@@ -29,39 +29,45 @@ func (s *Service) Register(mux *http.ServeMux) {
 	s.registerCLI(mux)
 }
 
-// authorized acepta SOURCEMAP_UPLOAD_TOKEN o un token activo de la API. Si
-// no, ya ha respondido 401 o 500.
-func (s *Service) authorized(w http.ResponseWriter, r *http.Request) bool {
+// authorized acepta SOURCEMAP_UPLOAD_TOKEN o un token activo de la API con
+// alcance write o admin, y devuelve la petición limitada a los proyectos del
+// token. Si no, ya ha respondido 401, 403 o 500.
+func (s *Service) authorized(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	scheme, got, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	got = strings.TrimSpace(got)
 	if strings.EqualFold(scheme, "Bearer") && got != "" {
 		if s.opts.UploadToken != "" {
 			a, b := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(s.opts.UploadToken))
 			if subtle.ConstantTimeCompare(a[:], b[:]) == 1 {
-				return true
+				return r, true
 			}
 		}
-		_, err := s.store.Authenticate(r.Context(), got)
+		t, err := s.store.Authenticate(r.Context(), got)
 		if err == nil {
-			return true
+			if !store.ScopeAllows(t.Scope, store.ScopeWrite) {
+				writeError(w, http.StatusForbidden, "uploading needs the write scope and this token has "+t.Scope)
+				return r, false
+			}
+			return r.WithContext(store.WithProjects(r.Context(), t.Projects)), true
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			s.log.ErrorContext(r.Context(), "authenticate source map upload", "err", err)
 			writeError(w, http.StatusInternalServerError, "internal error")
-			return false
+			return r, false
 		}
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	writeError(w, http.StatusUnauthorized, "invalid token")
-	return false
+	return r, false
 }
 
 func (s *Service) upload(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(w, r) {
+	r, ok := s.authorized(w, r)
+	if !ok {
 		return
 	}
 	projectID, err := strconv.ParseInt(r.PathValue("project_id"), 10, 64)
-	if err != nil || projectID <= 0 {
+	if err != nil || projectID <= 0 || !store.ProjectVisible(r.Context(), projectID) {
 		writeError(w, http.StatusNotFound, "project not found")
 		return
 	}

@@ -25,6 +25,8 @@ export interface OAuthGrant {
   client_name: string;
   redirect_uri: string;
   scopes: Scope[];
+  /** Los proyectos que ve; null, todos. */
+  projects: number[] | null;
   created_at: string;
   last_used_at: string | null;
   last_used_ip: string | null;
@@ -38,10 +40,15 @@ export class OAuthApi {
     return this.http.get<OAuthRequest>(`/api/0/oauth/requests/${encodeURIComponent(id)}`);
   }
 
-  approve(id: string, scopes: Scope[]): Observable<{ redirect_to: string }> {
+  /** projects son los proyectos que verá la aplicación; null, todos. */
+  approve(
+    id: string,
+    scopes: Scope[],
+    projects: number[] | null = null,
+  ): Observable<{ redirect_to: string }> {
     return this.http.post<{ redirect_to: string }>(
       `/api/0/oauth/requests/${encodeURIComponent(id)}/approve`,
-      { scopes },
+      projects === null ? { scopes } : { scopes, projects },
     );
   }
 

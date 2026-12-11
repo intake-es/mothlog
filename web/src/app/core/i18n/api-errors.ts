@@ -1,6 +1,54 @@
 // Generado: los errores de la API, que salen en inglés, en español para el panel.
 // Cada patrón es un mensaje de la API; los huecos ($1…) se traducen a su vez.
 export const API_ERRORS_ES: readonly (readonly [RegExp, string])[] = [
+  // Permisos: roles de las personas y alcance y proyectos de los tokens.
+  [
+    /^this needs the (.+) scope and this token has (.+)$/,
+    'esto necesita el alcance $1 y este token tiene $2',
+  ],
+  [/^only admins can create admin tokens$/, 'solo los administradores crean tokens admin'],
+  [
+    /^you can't create a token with more scope than yours$/,
+    'no puedes crear un token con más alcance que el tuyo',
+  ],
+  [
+    /^you only see some projects: choose them for the token$/,
+    'solo ves algunos proyectos: elígelos para el token',
+  ],
+  [
+    /^you can't give the token a project you don't see$/,
+    'no puedes darle al token un proyecto que no ves',
+  ],
+  [/^there has to be at least one admin$/, 'tiene que quedar al menos un administrador'],
+  [
+    /^that name is already taken: a token has or had it$/,
+    'ese nombre ya lo tiene o lo tuvo un token',
+  ],
+  [/^that name is already taken: it is a person's login$/, 'ese nombre es el login de una persona'],
+  [/^this needs a token for all projects$/, 'esto necesita un token para todos los proyectos'],
+  [
+    /^this token expires on (.+): the new one has to expire no later$/,
+    'este token caduca el $1: el nuevo tiene que caducar antes o a la vez',
+  ],
+  [
+    /^this token has no owner and can't create tokens: use mothlog tokens create or the UI$/,
+    'este token no tiene dueño y no crea tokens: usa mothlog tokens create o el panel',
+  ],
+  [/^only admins can do this$/, 'esto solo lo pueden hacer los administradores'],
+  [/^you can't do this$/, 'no puedes hacer esto'],
+  [/^the scope is read, write or admin$/, 'el alcance es read, write o admin'],
+  [/^(.+): the scope is read, write or admin$/, '$1: el alcance es read, write o admin'],
+  [
+    /^(.+): choose at least one project, or all of them$/,
+    '$1: elige al menos un proyecto, o todos',
+  ],
+  [/^(.+): there is no project (.+)$/, '$1: no hay ningún proyecto $2'],
+  [
+    /^(.+): the expiry date has to be in the future$/,
+    '$1: la fecha de caducidad tiene que ser futura',
+  ],
+  [/^(.+): nobody has signed in with the login (.+)$/, '$1: nadie ha entrado con el login $2'],
+  [/^(.+): the role is admin or member$/, '$1: el rol es admin o member'],
   [
     /^issue (.+): none of its events are left in Sentry, and retention would delete it without events$/,
     'issue $1: no queda ningún evento suyo en Sentry, y sin eventos la retención lo borraría',
@@ -265,7 +313,6 @@ export const API_ERRORS_ES: readonly (readonly [RegExp, string])[] = [
     /^(.+): the secret arrived masked; write it in full$/,
     '$1: el secreto llega tapado; escríbelo entero',
   ],
-  [/^there is already an active token with that name$/, 'ya hay un token activo con ese nombre'],
   [
     /^(.+): (.+) is not a status code or a range of codes$/,
     '$1: $2 no es un código ni un tramo de códigos',

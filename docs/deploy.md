@@ -43,7 +43,7 @@ The [commands](cli.md) are in the same image and use the same `DATABASE_URL`, so
 ```sh
 docker run --rm -e DATABASE_URL=… -e PUBLIC_URL=https://errors.example.com ghcr.io/intake-es/mothlog:latest projects create api
 docker run --rm -e DATABASE_URL=… -e PUBLIC_URL=https://errors.example.com ghcr.io/intake-es/mothlog:latest projects list
-docker run --rm -e DATABASE_URL=… ghcr.io/intake-es/mothlog:latest tokens create claude
+docker run --rm -e DATABASE_URL=… ghcr.io/intake-es/mothlog:latest tokens create claude --scope write
 ```
 
 `projects create` prints the DSN (`https://<key>@errors.example.com/<id>`) for the `dsn` option of each app's SDK. `tokens create` prints the token once; mind where your platform keeps the output of one-off tasks ([API tokens](cli.md#api-tokens)).

@@ -15,9 +15,11 @@
       [highlight]="!!project()"
       (changed)="setProject($event)"
     />
-    <a class="btn btn--primary" routerLink="/monitors/uptime/new" [queryParams]="{ project: project() || null }">
-      <svg appIcon="plus"></svg>{{ t('monitors.new') }}
-    </a>
+    @if (isAdmin()) {
+      <a class="btn btn--primary" routerLink="/monitors/uptime/new" [queryParams]="{ project: project() || null }">
+        <svg appIcon="plus"></svg>{{ t('monitors.new') }}
+      </a>
+    }
   </div>
 </header>
 
@@ -55,9 +57,11 @@
               <p class="way__title">{{ t('monitors.empty.uptimeTitle') }}</p>
               <p class="way__text">{{ t('monitors.empty.uptimeText') }}</p>
             </div>
-            <a class="btn way__action" routerLink="/monitors/uptime/new">
-              <svg appIcon="plus"></svg>{{ t('monitors.new') }}
-            </a>
+            @if (isAdmin()) {
+              <a class="btn way__action" routerLink="/monitors/uptime/new">
+                <svg appIcon="plus"></svg>{{ t('monitors.new') }}
+              </a>
+            }
           </li>
           <li class="way">
             <svg appIcon="clock" class="way__icon"></svg>

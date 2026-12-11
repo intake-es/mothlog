@@ -59,7 +59,8 @@ func cliErr(code int, format string, a ...any) error {
 
 func (s *Service) cli(h func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.authorized(w, r) {
+		r, ok := s.authorized(w, r)
+		if !ok {
 			return
 		}
 		err := h(w, r)

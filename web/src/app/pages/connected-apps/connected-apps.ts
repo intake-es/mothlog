@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { apiError } from '../../core/api';
+import { Api, apiError, type Project } from '../../core/api';
 import { ago, fullDate } from '../../core/format';
 import { I18n, type Key } from '../../core/i18n';
 import { OAuthApi, type OAuthGrant, SCOPES, type Scope } from '../../core/oauth';
@@ -20,6 +20,8 @@ interface Row {
   used: string;
   usedTitle: string;
   host: string;
+  /** Los proyectos que ve: «Todos los proyectos» o sus nombres. */
+  projects: string;
 }
 
 function hostOf(uri: string): string {
@@ -40,6 +42,8 @@ function hostOf(uri: string): string {
 })
 export class ConnectedAppsPage {
   private readonly api = inject(OAuthApi);
+  private readonly projectsApi = inject(Api);
+  private readonly projects = signal<Project[]>([]);
   protected readonly t = inject(I18n).t;
 
   protected readonly grants = signal<OAuthGrant[] | null>(null);
@@ -52,8 +56,9 @@ export class ConnectedAppsPage {
   protected readonly revoking = signal(false);
   protected readonly revokeError = signal('');
 
-  protected readonly rows = computed<Row[]>(() =>
-    (this.grants() ?? []).map((g) => ({
+  protected readonly rows = computed<Row[]>(() => {
+    const names = new Map(this.projects().map((p) => [p.id, p.name]));
+    return (this.grants() ?? []).map((g) => ({
       g,
       scopes: SCOPES.filter((s) => g.scopes.includes(s)).map((s) => ({
         value: s,
@@ -66,11 +71,15 @@ export class ConnectedAppsPage {
         : this.t('apps.neverUsed'),
       usedTitle: g.last_used_at ? fullDate(g.last_used_at) : '',
       host: this.t('apps.redirect', { host: hostOf(g.redirect_uri) }),
-    })),
-  );
+      projects: g.projects
+        ? g.projects.map((id) => names.get(id) ?? `#${id}`).join(', ')
+        : this.t('apps.allProjects'),
+    }));
+  });
 
   constructor() {
     this.load();
+    this.projectsApi.projects().subscribe({ next: (page) => this.projects.set(page.data) });
   }
 
   protected load(): void {

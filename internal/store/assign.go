@@ -25,6 +25,8 @@ type Person struct {
 	LegacySubject string `json:"-"`
 	// SessionsValidSince: las sesiones emitidas hasta este momento no valen.
 	SessionsValidSince time.Time `json:"-"`
+	// Role es admin o member.
+	Role string `json:"role"`
 }
 
 // Por dónde entra cada persona, en people.provider.
@@ -145,12 +147,16 @@ func (s *Store) SaveIdentity(ctx context.Context, p Person) (string, error) {
 		if n > 1 {
 			candidate = fmt.Sprintf("%s~%d", p.Login, n)
 		}
+		// Un login que es el nombre de un token, sin mirar mayúsculas, también
+		// está ocupado: asignar a ese nombre seguiría siendo al token.
 		err = s.pool.QueryRow(ctx, `
-			INSERT INTO people (login, name, avatar_url, provider, subject) VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO people (login, name, avatar_url, provider, subject)
+			SELECT $1, $2, $3, $4, $5
+			WHERE NOT EXISTS (SELECT 1 FROM api_tokens WHERE lower(name) = lower($1))
 			ON CONFLICT DO NOTHING RETURNING login`,
 			candidate, p.Name, p.AvatarURL, p.Provider, p.Subject).Scan(&login)
 		if err == nil {
-			return login, nil
+			return login, promoteIfFirst(ctx, s.pool, login)
 		}
 		if !errors.Is(err, db.ErrNoRows) {
 			return "", fmt.Errorf("save person: %w", err)
@@ -167,9 +173,14 @@ func (s *Store) ensurePerson(ctx context.Context, q Querier, login string) error
 	if login == "dev" {
 		provider, subject = LoginDev, login
 	}
-	_, err := q.Exec(ctx, `INSERT INTO people (login, name, provider, subject) VALUES ($1, $1, $2, $3) ON CONFLICT DO NOTHING`, login, provider, subject)
+	tag, err := q.Exec(ctx, `INSERT INTO people (login, name, provider, subject) VALUES ($1, $1, $2, $3) ON CONFLICT DO NOTHING`, login, provider, subject)
 	if err != nil {
 		return fmt.Errorf("save person: %w", err)
+	}
+	if tag.RowsAffected() > 0 {
+		if err := promoteIfFirst(ctx, q, login); err != nil {
+			return err
+		}
 	}
 	var got string
 	if err := q.QueryRow(ctx, `SELECT login FROM people WHERE lower(login) = lower($1)`, login).Scan(&got); err != nil {
@@ -187,13 +198,13 @@ func LegacyGitHubSubject(login string) string { return "login:" + login }
 
 // People son las personas que han entrado, por nombre.
 func (s *Store) People(ctx context.Context) ([]Person, error) {
-	rows, err := s.pool.Query(ctx, `SELECT login, name, avatar_url, provider, subject, last_login_at, sessions_valid_since FROM people ORDER BY `+s.pool.Dialect().Collate("lower(name)")+`, `+s.pool.Dialect().Collate("login"))
+	rows, err := s.pool.Query(ctx, `SELECT login, name, avatar_url, provider, subject, last_login_at, sessions_valid_since, role FROM people ORDER BY `+s.pool.Dialect().Collate("lower(name)")+`, `+s.pool.Dialect().Collate("login"))
 	if err != nil {
 		return nil, fmt.Errorf("list people: %w", err)
 	}
 	return db.CollectRows(rows, func(r db.CollectableRow) (Person, error) {
 		var p Person
-		return p, r.Scan(&p.Login, &p.Name, &p.AvatarURL, &p.Provider, &p.Subject, &p.LastLoginAt, &p.SessionsValidSince)
+		return p, r.Scan(&p.Login, &p.Name, &p.AvatarURL, &p.Provider, &p.Subject, &p.LastLoginAt, &p.SessionsValidSince, &p.Role)
 	})
 }
 
@@ -203,8 +214,8 @@ func (s *Store) Assignees(ctx context.Context) ([]Assignee, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT login, 'user', CASE WHEN name <> login THEN name ELSE '' END, avatar_url FROM people
 		UNION ALL
-		SELECT name, 'token', '', NULL FROM api_tokens WHERE revoked_at IS NULL
-		ORDER BY 2 DESC, `+s.pool.Dialect().Collate("1"))
+		SELECT name, 'token', '', NULL FROM api_tokens WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $1)
+		ORDER BY 2 DESC, `+s.pool.Dialect().Collate("1"), time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("list assignees: %w", err)
 	}
@@ -269,6 +280,9 @@ func (s *Store) AssignIssue(ctx context.Context, id int64, to *Actor, by AssignC
 		if err := validActor(by.Actor); err != nil {
 			return Issue{}, err
 		}
+	}
+	if err := s.checkIssueVisible(ctx, id); err != nil {
+		return Issue{}, err
 	}
 	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
 		var fromName, fromKind *string

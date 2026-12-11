@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { Access } from '../core/access';
 import { EnvironmentChoice } from '../core/environment';
 import { I18n, type Key, LANGS, type Lang } from '../core/i18n';
 import { Session } from '../core/session';
@@ -85,6 +86,12 @@ export class Shell {
   }
 
   protected readonly user = computed(() => this.session.info()?.user ?? null);
+  private readonly access = inject(Access);
+  /** El rol de quien ha entrado, bajo su login en el menú de la cuenta. */
+  protected readonly role = computed<Key | null>(() => {
+    const role = this.access.me()?.role;
+    return role ? (role === 'admin' ? 'role.admin' : 'role.member') : null;
+  });
   protected readonly initials = computed(() => {
     const u = this.user();
     const words = (u?.name || u?.login || '?').trim().split(/\s+/);

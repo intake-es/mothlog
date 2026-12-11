@@ -140,7 +140,7 @@ What an event costs is bounded however many frames it has: at most 250 frames ar
 
 ### With sentry-cli
 
-`sentry-cli` uploads to Mothlog as it does to Sentry; only the URL and the token change. The token is `SOURCEMAP_UPLOAD_TOKEN`, if the server has one, or an API token: `mothlog tokens create ci-uploads` (with Docker Compose, `docker compose exec mothlog /mothlog tokens create ci-uploads`).
+`sentry-cli` uploads to Mothlog as it does to Sentry; only the URL and the token change. The token is `SOURCEMAP_UPLOAD_TOKEN`, if the server has one, or an API token with the `write` scope: `mothlog tokens create ci-uploads --scope write` (with Docker Compose, `docker compose exec mothlog /mothlog tokens create ci-uploads --scope write`); with `--project`, it only uploads to those projects.
 
 ```sh
 export SENTRY_URL=https://errors.example.com   # the service's URL, without a path
