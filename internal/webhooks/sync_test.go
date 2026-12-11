@@ -668,3 +668,25 @@ func TestOwnEchoesOutOfOrderAreIgnored(t *testing.T) {
 		t.Fatalf("historial: %+v", h)
 	}
 }
+
+// Un PR que arregla un issue que ya se fusionó en otro enlaza y resuelve el
+// issue que quedó: la URL del absorbido sigue valiendo.
+func TestPullRequestFollowsMergedIssue(t *testing.T) {
+	w := newWorld(t)
+	target := w.newIssue(t, "api-excepcion-1", "")
+	absorbed := w.newIssue(t, "api-log-error-1", "")
+	w.settle(t)
+	if _, err := w.db.MergeIssues(context.Background(), target, []int64{absorbed}, store.MergeChange{Source: store.SourceAPI}); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("Fixes %s/issues/%d", publicURLBase, absorbed)
+	n := w.gh.MergePR(repo, "Arregla el log", body, "marta")
+	w.settle(t)
+	if s := w.status(t, target); s != "resolved" {
+		t.Fatalf("el issue que quedó: %s", s)
+	}
+	pr := w.linkOf(t, target, store.ProviderGitHub, store.LinkPullRequest)
+	if pr.ExternalID != fmt.Sprintf("%s#%d", repo, n) || pr.State != store.LinkMerged {
+		t.Fatalf("enlace del PR: %+v", pr)
+	}
+}

@@ -18,7 +18,7 @@ import (
 const maxEventTags = 50
 
 // Tag es un par clave-valor que se cuenta en el issue.
-type Tag struct{ Key, Value string }
+type Tag = store.TagPair
 
 // Tags da las etiquetas de un evento, sin claves repetidas y ordenadas por
 // clave: release, environment, level, las de contexts o, si faltan, las del
@@ -67,7 +67,7 @@ func Tags(ev *event.Event) []Tag {
 
 	out := make([]Tag, 0, len(m))
 	for k, v := range m {
-		out = append(out, Tag{k, v})
+		out = append(out, Tag{Key: k, Value: v})
 	}
 	slices.SortFunc(out, func(a, b Tag) int { return strings.Compare(a.Key, b.Key) })
 	return out

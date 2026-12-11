@@ -108,6 +108,8 @@ var esFields = map[string]string{
 	"period":      "day (24 horas) o week (7 días); vacío, el del resumen del proyecto, o day si no tiene",
 	"end":         "fin del periodo en RFC 3339, como 2026-11-22T09:00:00+01:00; vacío, ahora",
 	"language":    "es o en; vacío, el del resumen del proyecto",
+	"issues":      "ids de los issues que se fusionan en él, del mismo proyecto",
+	"fingerprint": "una de sus huellas fusionadas (merged_fingerprints en get_related_issues)",
 }
 
 // esToolFields son las descripciones en español que cambian de una herramienta a otra.
@@ -131,7 +133,9 @@ var esToolFields = map[string]map[string]string{
 		"cursor":  "next_cursor de la respuesta anterior, para ver ejecuciones más antiguas",
 		"limit":   "ejecuciones por página, de 1 a 200; 50 por defecto",
 	},
-	"get_digest": {"project": "id o nombre del proyecto"},
+	"get_digest":    {"project": "id o nombre del proyecto"},
+	"merge_issues":  {"issue_id": "el issue que queda y recibe a los demás"},
+	"unmerge_issue": {"issue_id": "el issue en el que se fusionó la huella"},
 }
 
 // inputSchema es el esquema de entrada de la herramienta con las
@@ -186,7 +190,8 @@ const (
 )
 
 // writeTools son las herramientas que cambian algo; las demás son de leer.
-var writeTools = map[string]bool{"add_comment": true, "assign_issue": true, "set_issue_status": true}
+var writeTools = map[string]bool{"add_comment": true, "assign_issue": true, "set_issue_status": true,
+	"merge_issues": true, "unmerge_issue": true}
 
 // ToolScope es el permiso que hace falta para usar la herramienta.
 func ToolScope(name string) string {
@@ -205,7 +210,7 @@ const instructionsEN = `Errors from the applications that send to Mothlog, group
 5. Record it with add_comment: what caused the error and what was changed (commit, PR, file).
 6. Set the status with set_issue_status: resolved_next if the fix is not deployed yet (it becomes resolved only when a later release is deployed), resolved if it already is, silenced if there is nothing to fix. It takes an optional comment that is attached to the change in the history.
 
-If you need more: list_events and get_event for other events, get_issue_tags for all tags, list_releases and get_release for what a release brought, list_comments for the history, list_monitors and get_monitor for crons that fail or don't check in and sites that don't respond, get_digest for a summary of how a project is doing over the last 24 hours or 7 days. The read tools accept environment (production, staging…) to keep only the events from that environment.`
+If you need more: list_events and get_event for other events, get_issue_tags for all tags, list_releases and get_release for what a release brought, list_comments for the history, get_related_issues for the issues seen in the same trace and span (the same failure in another layer, which merge_issues joins and unmerge_issue splits again), list_monitors and get_monitor for crons that fail or don't check in and sites that don't respond, get_digest for a summary of how a project is doing over the last 24 hours or 7 days. The read tools accept environment (production, staging…) to keep only the events from that environment.`
 
 const instructionsES = `Errores de las aplicaciones que envían a Mothlog, agrupados en issues. Para llevar un error de principio a fin:
 
@@ -216,7 +221,7 @@ const instructionsES = `Errores de las aplicaciones que envían a Mothlog, agrup
 5. Dejar constancia con add_comment: qué causaba el error y qué se ha cambiado (commit, PR, fichero).
 6. Marcar el estado con set_issue_status: resolved_next si el arreglo aún no está desplegado (pasa a resolved solo al desplegarse una release posterior), resolved si ya lo está, silenced si no hay nada que arreglar. Lleva un comment opcional que queda unido al cambio en el historial.
 
-Si hace falta más: list_events y get_event para otros eventos, get_issue_tags para todas las etiquetas, list_releases y get_release para lo que trajo una release, list_comments para el historial, list_monitors y get_monitor para los crons que fallan o no llegan y las webs que no responden, get_digest para el resumen de cómo va un proyecto en las últimas 24 horas o 7 días. Las herramientas de leer aceptan environment (production, staging…) para quedarse con los eventos de ese entorno.`
+Si hace falta más: list_events y get_event para otros eventos, get_issue_tags para todas las etiquetas, list_releases y get_release para lo que trajo una release, list_comments para el historial, get_related_issues para los issues que salen en la misma traza y el mismo span (el mismo fallo en otra capa, que merge_issues junta y unmerge_issue vuelve a separar), list_monitors y get_monitor para los crons que fallan o no llegan y las webs que no responden, get_digest para el resumen de cómo va un proyecto en las últimas 24 horas o 7 días. Las herramientas de leer aceptan environment (production, staging…) para quedarse con los eventos de ese entorno.`
 
 // Name es el nombre del servidor MCP.
 const Name = "mothlog"
@@ -498,12 +503,44 @@ func New(st *store.Store, opts Options) *mcp.Server {
 		})
 		return errs.result(issue, err)
 	})
+	addMergeTools(s, st, actor, errs)
 	addMonitorTools(s, st, errs)
 	addDigestTool(s, st, opts.BaseURL, errs)
+	s.AddReceivingMiddleware(mergedMiddleware(st))
 	if opts.Scopes != nil {
 		s.AddReceivingMiddleware(scopeMiddleware(opts.Scopes, l))
 	}
 	return s
+}
+
+// mergedMiddleware lleva el issue_id de un issue que se fusionó en otro al
+// issue que quedó, en todas las herramientas.
+func mergedMiddleware(st *store.Store) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			r, ok := req.(*mcp.CallToolRequest)
+			if method != "tools/call" || !ok || r.Params == nil || len(r.Params.Arguments) == 0 {
+				return next(ctx, method, req)
+			}
+			var args map[string]json.RawMessage
+			if json.Unmarshal(r.Params.Arguments, &args) != nil {
+				return next(ctx, method, req)
+			}
+			var id int64
+			if json.Unmarshal(args["issue_id"], &id) != nil || id <= 0 {
+				return next(ctx, method, req)
+			}
+			to, err := st.ResolveIssueID(ctx, id)
+			if err != nil || to == id {
+				return next(ctx, method, req)
+			}
+			args["issue_id"] = json.RawMessage(strconv.FormatInt(to, 10))
+			if b, err := json.Marshal(args); err == nil {
+				r.Params.Arguments = b
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // scopeMiddleware deja ver y usar solo las herramientas que permiten los

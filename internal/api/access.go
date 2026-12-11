@@ -16,7 +16,7 @@ import (
 // writeRoutes son las rutas que cambian algo y que puede usar un miembro o
 // un token write: comentar, asignar, cambiar estados y lo que sale de ahí
 // (crear la issue de Linear), y declarar releases y despliegues, que es lo
-// que hace la CI. Las demás que cambian algo son de administrador; las de
+// que hace la CI, y fusionar y separar issues. Las demás que cambian algo son de administrador; las de
 // leer, de cualquiera.
 var writeRoutes = map[string]bool{
 	"POST /api/0/issues/{id}/status":                           true,
@@ -27,6 +27,10 @@ var writeRoutes = map[string]bool{
 	"DELETE /api/0/issues/{id}/comments/{comment}/{$}":         true,
 	"POST /api/0/issues/{id}/linear":                           true,
 	"POST /api/0/issues/{id}/linear/{$}":                       true,
+	"POST /api/0/issues/{id}/merge":                            true,
+	"POST /api/0/issues/{id}/merge/{$}":                        true,
+	"POST /api/0/issues/{id}/unmerge":                          true,
+	"POST /api/0/issues/{id}/unmerge/{$}":                      true,
 	"POST /api/0/projects/{id}/releases/{$}":                   true,
 	"POST /api/0/projects/{id}/releases/{version}/deploys/{$}": true,
 }

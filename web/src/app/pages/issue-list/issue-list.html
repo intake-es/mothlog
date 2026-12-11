@@ -53,7 +53,7 @@
   (submitted)="setQuery($event)"
 />
 
-<div class="content">
+<div class="content" [class.content--picking]="selected().size > 0">
   @if (loading()) {
     <div class="skeleton" aria-busy="true" [attr.aria-label]="t('list.loading')">
       @for (i of [1, 2, 3, 4, 5, 6]; track i) {
@@ -98,48 +98,58 @@
         <span class="list__num">{{ t('list.col.seen') }}</span>
       </div>
       @for (row of rows(); track row.issue.id) {
-        <a class="row" role="listitem" [routerLink]="['/issues', row.issue.id]">
-          <div class="row__main">
-            <div class="row__title">
-              @if (row.type) {
-                <span class="row__type">{{ row.type }}</span>
-              }
-              <span class="row__message">{{ row.message }}</span>
+        <div class="item" role="listitem" [class.item--on]="selected().has(row.issue.id)" [class.item--picking]="selected().size > 0">
+          <label class="item__pick">
+            <input
+              type="checkbox"
+              [checked]="selected().has(row.issue.id)"
+              (change)="toggle(row.issue.id)"
+            />
+            <span class="visually-hidden">{{ t('list.select', { title: row.issue.title }) }}</span>
+          </label>
+          <a class="row" [routerLink]="['/issues', row.issue.id]">
+            <div class="row__main">
+              <div class="row__title">
+                @if (row.type) {
+                  <span class="row__type">{{ row.type }}</span>
+                }
+                <span class="row__message">{{ row.message }}</span>
+              </div>
+              <div class="row__meta">
+                @if (row.regression) {
+                  <span class="sp-badge sp-badge--sm sp-badge--yellow">{{ t('issue.regression') }}</span>
+                }
+                @if (row.issue.status !== 'open') {
+                  <span class="sp-badge sp-badge--sm" [class]="statusBadge[row.issue.status]">{{ t(statusLabel[row.issue.status]) }}</span>
+                }
+                @if (row.issue.culprit) {
+                  <span class="row__culprit">{{ row.issue.culprit }}</span>
+                }
+                <span class="row__fact"><svg appIcon="squares-four"></svg>{{ row.issue.project }}</span>
+                @if (row.users) {
+                  <span class="row__fact row__users"><svg appIcon="user"></svg>{{ row.users }}</span>
+                }
+                @if (row.issue.last_release) {
+                  <span class="row__fact row__release"><svg appIcon="tag"></svg>{{ row.issue.last_release }}</span>
+                }
+              </div>
             </div>
-            <div class="row__meta">
-              @if (row.regression) {
-                <span class="sp-badge sp-badge--sm sp-badge--yellow">{{ t('issue.regression') }}</span>
-              }
-              @if (row.issue.status !== 'open') {
-                <span class="sp-badge sp-badge--sm" [class]="statusBadge[row.issue.status]">{{ t(statusLabel[row.issue.status]) }}</span>
-              }
-              @if (row.issue.culprit) {
-                <span class="row__culprit">{{ row.issue.culprit }}</span>
-              }
-              <span class="row__fact"><svg appIcon="squares-four"></svg>{{ row.issue.project }}</span>
-              @if (row.users) {
-                <span class="row__fact row__users"><svg appIcon="user"></svg>{{ row.users }}</span>
-              }
-              @if (row.issue.last_release) {
-                <span class="row__fact row__release"><svg appIcon="tag"></svg>{{ row.issue.last_release }}</span>
+            <app-sparkline class="row__spark" [days]="row.issue.daily" />
+            <div class="row__count tnum">{{ row.count }}<span class="row__unit"> {{ row.unit }}</span></div>
+            <div class="row__seen tnum">
+              <time [attr.datetime]="row.issue.last_seen" [attr.title]="row.seenTitle">{{ row.seen }}</time>
+              @if (row.first) {
+                <time class="row__first" [attr.datetime]="row.issue.first_seen" [attr.title]="row.firstTitle">{{ row.first }}</time>
               }
             </div>
-          </div>
-          <app-sparkline class="row__spark" [days]="row.issue.daily" />
-          <div class="row__count tnum">{{ row.count }}<span class="row__unit"> {{ row.unit }}</span></div>
-          <div class="row__seen tnum">
-            <time [attr.datetime]="row.issue.last_seen" [attr.title]="row.seenTitle">{{ row.seen }}</time>
-            @if (row.first) {
-              <time class="row__first" [attr.datetime]="row.issue.first_seen" [attr.title]="row.firstTitle">{{ row.first }}</time>
-            }
-          </div>
-          <div class="row__who" [attr.title]="row.assignee || null">
-            @if (row.issue.assignee; as a) {
-              <app-avatar [who]="a" [size]="22" />
-              <span class="visually-hidden">{{ row.assignee }}</span>
-            }
-          </div>
-        </a>
+            <div class="row__who" [attr.title]="row.assignee || null">
+              @if (row.issue.assignee; as a) {
+                <app-avatar [who]="a" [size]="22" />
+                <span class="visually-hidden">{{ row.assignee }}</span>
+              }
+            </div>
+          </a>
+        </div>
       }
     </div>
     @if (nextCursor()) {
@@ -151,3 +161,71 @@
     }
   }
 </div>
+
+@if (selected().size > 0) {
+  <div class="selection" role="toolbar" [attr.aria-label]="selectedLabel()">
+    <span class="selection__count tnum">{{ selectedLabel() }}</span>
+    <button type="button" class="btn" [disabled]="busy() || selectedIssues().length < 2" [attr.title]="t('list.mergeHint')" (click)="openMerge()">
+      <svg appIcon="arrows-merge"></svg>
+      {{ t('list.merge') }}
+    </button>
+    <button type="button" class="btn" [disabled]="busy()" [attr.title]="t('list.splitHint')" (click)="openSplit()">
+      <svg appIcon="arrows-split"></svg>
+      {{ t('list.split') }}
+    </button>
+    <button type="button" class="icon-btn" [attr.aria-label]="t('list.clearSelection')" [attr.title]="t('list.clearSelection')" (click)="clearSelection()">
+      <svg appIcon="x"></svg>
+    </button>
+  </div>
+}
+
+@if (mergeOpen()) {
+  <app-confirm-dialog
+    [heading]="t('list.mergeTitle', { n: selectedIssues().length })"
+    [text]="t('list.mergeText')"
+    [confirmLabel]="t('list.mergeInto', { id: mergeTarget() ?? '' })"
+    [cancelLabel]="t('merge.cancel')"
+    [busyLabel]="t('merge.busy')"
+    [busy]="busy()"
+    [error]="actionError()"
+    (confirmed)="merge()"
+    (cancelled)="closeMerge()"
+  >
+    <fieldset class="targets">
+      <legend class="visually-hidden">{{ t('list.mergeText') }}</legend>
+      @for (i of selectedIssues(); track i.id) {
+        <label class="target" [class.target--on]="mergeTarget() === i.id">
+          <input type="radio" name="merge-target" [checked]="mergeTarget() === i.id" [disabled]="busy()" (change)="mergeTarget.set(i.id)" />
+          <span class="target__body">
+            <span class="target__title"><span class="target__id tnum">#{{ i.id }}</span> {{ i.title }}</span>
+            <span class="target__meta">
+              <span class="sp-badge sp-badge--sm" [class]="statusBadge[i.status]">{{ t(statusLabel[i.status]) }}</span>
+              <span class="tnum">{{ countLabel(i.count) }}</span>
+            </span>
+          </span>
+        </label>
+      }
+    </fieldset>
+    @if (mergeStatusesDiffer()) {
+      <p class="targets__note">{{ t('merge.statuses') }}</p>
+    }
+  </app-confirm-dialog>
+}
+
+@if (splitOpen()) {
+  <app-confirm-dialog
+    [heading]="splitTitle()"
+    [text]="t('list.splitText')"
+    [confirmLabel]="t('split.confirm')"
+    [cancelLabel]="t('merge.cancel')"
+    [busyLabel]="t('split.busy')"
+    [busy]="busy()"
+    [error]="actionError()"
+    (confirmed)="split()"
+    (cancelled)="closeSplit()"
+  />
+}
+
+@if (toast()) {
+  <div class="toast" role="status">{{ toast() }}</div>
+}

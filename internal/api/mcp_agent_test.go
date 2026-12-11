@@ -30,7 +30,7 @@ func TestMCPInstructionsAndAnnotations(t *testing.T) {
 	readOnly := map[string]bool{
 		"list_issues": true, "get_issue": true, "get_issue_context": true, "get_issue_tags": true, "get_stacktrace": true,
 		"list_events": true, "get_event": true, "list_comments": true, "list_releases": true, "get_release": true, "list_assignees": true,
-		"list_monitors": true, "get_monitor": true, "get_digest": true,
+		"list_monitors": true, "get_monitor": true, "get_digest": true, "get_related_issues": true,
 	}
 	for _, tool := range tools.Tools {
 		a := tool.Annotations
@@ -49,6 +49,11 @@ func TestMCPInstructionsAndAnnotations(t *testing.T) {
 		case "add_comment":
 			if a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint {
 				t.Errorf("add_comment: %+v", a)
+			}
+		case "merge_issues":
+			// Borra los issues absorbidos y su historial de estados: que el cliente pregunte.
+			if a.DestructiveHint == nil || !*a.DestructiveHint {
+				t.Errorf("merge_issues: %+v", a)
 			}
 		}
 	}

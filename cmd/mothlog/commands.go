@@ -31,6 +31,9 @@ const usage = `usage:
                                          creates an API token and prints it only once (read, all projects and no expiry by default)
   mothlog tokens list                    lists the tokens with their scope, projects, expiry and owner
   mothlog tokens revoke <name>           revokes the active token with that name
+  mothlog issues related <id>            issues seen in the same trace and span, and the fingerprints merged into it
+  mothlog issues merge <into> <id> [<id>…]  merges the issues into <into>: events, counts, tags, users and links
+  mothlog issues unmerge <id> <fingerprint>  splits a merged fingerprint, with its events, off into an issue of its own
   mothlog people list                    lists who has signed in to the UI, with their role
   mothlog people role <login> admin|member  changes their role; there is always at least one admin
   mothlog people revoke <login>          ends all of that person's sessions and revokes their apps connected to the MCP and the tokens they created (to offboard them)
@@ -40,7 +43,7 @@ const usage = `usage:
   mothlog help                           prints this help`
 
 func runCommand(args []string, out io.Writer) error {
-	if args[0] != "tokens" && args[0] != "releases" && args[0] != "people" {
+	if args[0] != "tokens" && args[0] != "releases" && args[0] != "people" && args[0] != "issues" {
 		return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 	}
 	cfg, err := loadConfig()
@@ -59,6 +62,8 @@ func runCommand(args []string, out io.Writer) error {
 		return releasesCommand(ctx, db, args[1:], out)
 	case "people":
 		return peopleCommand(ctx, db, args[1:], out, time.Now)
+	case "issues":
+		return issuesCommand(ctx, db, args[1:], out)
 	}
 	return tokensCommand(ctx, db, args[1:], out)
 }

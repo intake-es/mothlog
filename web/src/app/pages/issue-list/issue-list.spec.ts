@@ -278,6 +278,187 @@ describe('IssueListPage', () => {
     expect(el.querySelector('.more')).toBeNull();
   });
 
+  describe('selección', () => {
+    async function withIssues(list: Issue[]) {
+      const fixture = await render();
+      http.expectOne((r) => r.url === '/api/0/issues/').flush({ data: list });
+      await fixture.whenStable();
+      const el: HTMLElement = fixture.nativeElement;
+      const pick = async (i: number) => {
+        (el.querySelectorAll('.item__pick input')[i] as HTMLInputElement).click();
+        await fixture.whenStable();
+      };
+      const action = (text: string) =>
+        Array.from(el.querySelectorAll<HTMLButtonElement>('.selection button')).find((b) =>
+          b.textContent?.includes(text),
+        ) as HTMLButtonElement;
+      return { fixture, el, pick, action };
+    }
+
+    it('fusiona los elegidos en el que se elija; por defecto, el de más eventos', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3 }),
+        issue({ id: 2, count: 40, title: 'HTTPError: 502', type: 'HTTPError' }),
+        issue({ id: 3, count: 7 }),
+      ]);
+      expect(el.querySelector('.selection')).toBeNull();
+      expect(el.querySelector('.content')?.classList).not.toContain('content--picking');
+      await pick(0);
+      expect(el.querySelector('.selection')?.textContent).toContain('1 seleccionado');
+      // Deja sitio abajo para que la barra no tape la última fila.
+      expect(el.querySelector('.content')?.classList).toContain('content--picking');
+      expect(action('Fusionar…').disabled).toBe(true);
+      await pick(1);
+      await pick(2);
+      expect(el.querySelector('.selection')?.textContent).toContain('3 seleccionados');
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const radios = el.querySelectorAll<HTMLInputElement>('app-confirm-dialog input[type=radio]');
+      expect(radios.length).toBe(3);
+      expect(radios[1].checked).toBe(true);
+      radios[2].click();
+      await fixture.whenStable();
+      const confirm = el.querySelector('app-confirm-dialog .btn--danger') as HTMLButtonElement;
+      expect(confirm.textContent).toContain('Fusionar en el #3');
+      confirm.click();
+      const req = http.expectOne('/api/0/issues/3/merge/');
+      expect(req.request.body).toEqual({ issues: [1, 2] });
+      req.flush(issue({ id: 3, count: 50 }));
+      http
+        .expectOne((r) => r.url === '/api/0/issues/')
+        .flush({ data: [issue({ id: 3, count: 50 })] });
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      expect(el.querySelector('.selection')).toBeNull();
+      expect(el.querySelector('.toast')?.textContent).toContain('Fusionados en el #3');
+    });
+
+    it('no fusiona errores de proyectos distintos', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1 }),
+        issue({ id: 2, project_id: 1, project: 'backend' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      expect(el.querySelector('.toast')?.textContent).toContain(
+        'Solo se pueden fusionar errores del mismo proyecto.',
+      );
+    });
+
+    it('separa las huellas fusionadas de los elegidos', async () => {
+      const { fixture, el, pick, action } = await withIssues([issue({ id: 1 }), issue({ id: 2 })]);
+      await pick(0);
+      await pick(1);
+      action('Separar fusionados').click();
+      await fixture.whenStable();
+      const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
+      expect(dialog.textContent).toContain('¿Separar lo fusionado en 2 errores?');
+      (dialog.querySelector('.btn--danger') as HTMLButtonElement).click();
+      http.expectOne('/api/0/issues/1/fingerprints/').flush({
+        data: [{ fingerprint: 'f1' }, { fingerprint: 'f2' }],
+      });
+      http.expectOne('/api/0/issues/2/fingerprints/').flush({ data: [] });
+      const reqs = http.match('/api/0/issues/1/unmerge/');
+      expect(reqs.map((r) => r.request.body)).toEqual([
+        { fingerprint: 'f1' },
+        { fingerprint: 'f2' },
+      ]);
+      reqs[0].flush(issue({ id: 8 }));
+      reqs[1].flush(issue({ id: 9 }));
+      http.expectOne((r) => r.url === '/api/0/issues/').flush({ data: [issue({ id: 1 })] });
+      await fixture.whenStable();
+      expect(el.querySelector('.toast')?.textContent).toContain('2 huellas separadas');
+    });
+
+    it('separar lo fusionado pide confirmación y se puede cancelar sin tocar nada', async () => {
+      const { fixture, el, pick, action } = await withIssues([issue({ id: 1 })]);
+      await pick(0);
+      action('Separar fusionados').click();
+      await fixture.whenStable();
+      http.expectNone('/api/0/issues/1/fingerprints/');
+      const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
+      expect(dialog.textContent).toContain('¿Separar lo fusionado en 1 error?');
+      expect(dialog.textContent).toContain('vuelve a un error propio');
+      expect(dialog.textContent).toContain('Los comentarios y los enlaces se quedan donde están.');
+      const cancel = Array.from(dialog.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Cancelar'),
+      ) as HTMLButtonElement;
+      cancel.click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      http.expectNone('/api/0/issues/1/fingerprints/');
+      expect(el.querySelector('.selection')?.textContent).toContain('1 seleccionado');
+    });
+
+    it('el diálogo de fusionar enseña el estado de cada uno y avisa si no coinciden', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved' }),
+        issue({ id: 2, count: 40, status: 'resolved' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const badges = () =>
+        Array.from(el.querySelectorAll('app-confirm-dialog .target .sp-badge')).map((b) =>
+          b.textContent?.trim(),
+        );
+      expect(badges()).toEqual(['Resuelto', 'Resuelto']);
+      const text = el.querySelector('app-confirm-dialog')?.textContent ?? '';
+      expect(text).toContain('recuperan su estado, su asignación y su historial');
+      expect(text).toContain('sus comentarios y enlaces se quedan en él');
+      expect(text).toContain('los contadores de las reglas de aviso empiezan de cero');
+      expect(el.querySelector('app-confirm-dialog .targets__note')).toBeNull();
+    });
+
+    it('con estados distintos, el que queda acaba abierto y el diálogo lo dice', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'open' }),
+        issue({ id: 2, count: 40, status: 'silenced' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const badges = Array.from(el.querySelectorAll('app-confirm-dialog .target .sp-badge')).map(
+        (b) => b.textContent?.trim(),
+      );
+      expect(badges).toEqual(['Abierto', 'Silenciado']);
+      expect(el.querySelector('app-confirm-dialog .targets__note')?.textContent).toContain(
+        'Sus estados, o las releases en que se resolvieron, no coinciden: el error que quede pasará a abierto.',
+      );
+    });
+
+    it('resueltos con despliegues de releases distintas, el diálogo también avisa', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved', fixed_in_release: 'web@1.0.0' }),
+        issue({ id: 2, count: 40, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog .targets__note')?.textContent).toContain(
+        'no coinciden: el error que quede pasará a abierto.',
+      );
+    });
+
+    it('resueltos con el despliegue de la misma release, no avisa', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+        issue({ id: 2, count: 40, status: 'resolved', fixed_in_release: 'web@1.2.0' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog .targets__note')).toBeNull();
+    });
+  });
+
   describe('en inglés', () => {
     const rowsData = () => [
       issue({}),

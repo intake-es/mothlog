@@ -26,7 +26,28 @@
           }
           <div class="item__body">
             <p class="item__line">
-              @if (r.entry.author; as a) {
+              @if (r.entry.type === 'merge' || r.entry.type === 'unmerge') {
+                @if (r.entry.author; as a) {
+                  <strong class="item__who">{{ a.name }} </strong>
+                  @if (a.via) {
+                    <span class="item__kind">{{ t('history.via', { client: a.via }) }} </span>
+                  }
+                  @if (a.kind === 'token') {
+                    <span class="item__kind">{{ t('history.token') }} </span>
+                  }
+                } @else {
+                  <strong class="item__who">Mothlog </strong>
+                }
+                <span>{{ t(r.entry.type === 'merge' ? 'history.merged' : 'history.unmerged') }} </span>
+                <a class="item__ref" [routerLink]="['/issues', r.entry.other_issue_id]"><span class="tnum">#{{ r.entry.other_issue_id }}</span> {{ r.entry.other_title }}</a>
+                <span> </span>
+                @if (r.entry.type === 'merge' && r.entry.from && r.entry.to) {
+                  <span> {{ t('history.mergedStatus') }} </span>
+                  <span class="sp-badge sp-badge--sm" [class]="statusBadge[r.entry.from]">{{ t(statusLabel[r.entry.from]) }} </span>
+                  <span class="item__arrow" aria-hidden="true">→ </span>
+                  <span class="sp-badge sp-badge--sm" [class]="statusBadge[r.entry.to]">{{ t(statusLabel[r.entry.to]) }} </span>
+                }
+              } @else if (r.entry.author; as a) {
                 <strong class="item__who">{{ a.name }} </strong>
                 @if (a.via) {
                   <span class="item__kind">{{ t('history.via', { client: a.via }) }} </span>

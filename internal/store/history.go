@@ -75,8 +75,9 @@ type Comment struct {
 }
 
 // HistoryEntry es un comentario (Type "comment"), un cambio de estado
-// ("status"), una asignación ("assignment") o una issue de Linear o GitHub
-// creada a mano ("link") del historial de un issue.
+// ("status"), una asignación ("assignment"), una issue de Linear o GitHub
+// creada a mano ("link"), una fusión ("merge") o una separación ("unmerge")
+// del historial de un issue.
 type HistoryEntry struct {
 	Type string    `json:"type"`
 	ID   int64     `json:"id"`
@@ -86,7 +87,8 @@ type HistoryEntry struct {
 	// Body y Mine, en los comentarios.
 	Body string `json:"body,omitempty"`
 	Mine bool   `json:"mine,omitempty"`
-	// Source, From, To, Release y Comment, en los cambios de estado.
+	// Source, From, To, Release y Comment, en los cambios de estado. From y
+	// To, también en una fusión que cambió el estado del issue que queda.
 	Source  string   `json:"source,omitempty"`
 	From    string   `json:"from,omitempty"`
 	To      string   `json:"to,omitempty"`
@@ -98,6 +100,11 @@ type HistoryEntry struct {
 	Previous *Actor `json:"previous,omitempty"`
 	// Link, en las issues creadas a mano.
 	Link *IssueLink `json:"link,omitempty"`
+	// Fingerprint, OtherIssueID y OtherTitle, en las fusiones y separaciones:
+	// la huella y el otro issue, el absorbido o el que sale o del que sale.
+	Fingerprint  string `json:"fingerprint,omitempty"`
+	OtherIssueID int64  `json:"other_issue_id,omitempty"`
+	OtherTitle   string `json:"other_title,omitempty"`
 }
 
 // StatusChange es quién pide un cambio de estado, desde dónde y con qué comentario.
@@ -188,12 +195,15 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 		SELECT 'status', c.id, c.created_at, c.author, c.author_kind, c.author_via, '', c.source, c.from_status, c.to_status, c.release,
 			m.id, m.author, m.author_kind, m.author_via, m.body, m.created_at
 		FROM issue_status_changes c LEFT JOIN issue_comments m ON m.id = c.comment_id
-		WHERE c.issue_id = $1
+		WHERE c.issue_id = $1 AND c.merged_fingerprint IS NULL
+			-- El que provoca una fusión sale en la entrada de la fusión, con su de y su a.
+			AND c.source <> 'merge'
 		UNION ALL
 		SELECT 'comment', m.id, m.created_at, m.author, m.author_kind, m.author_via, m.body, '', '', '', NULL,
 			NULL, NULL, NULL, NULL, NULL, NULL
 		FROM issue_comments m
-		WHERE m.issue_id = $1 AND NOT EXISTS (SELECT 1 FROM issue_status_changes c WHERE c.comment_id = m.id)
+		WHERE m.issue_id = $1 AND NOT EXISTS (SELECT 1 FROM issue_status_changes c
+			WHERE c.comment_id = m.id AND c.issue_id = $1 AND c.merged_fingerprint IS NULL)
 		ORDER BY 3, 1 DESC, 2`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("read history: %w", err)
@@ -228,6 +238,11 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 		return nil, err
 	}
 	out = append(out, assigned...)
+	merges, err := s.mergeHistory(ctx, issueID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, merges...)
 	links, err := s.IssueLinks(ctx, issueID)
 	if err != nil {
 		return nil, err
@@ -380,4 +395,27 @@ func equalPtr(a, b *string) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+// mergeHistory son las fusiones y separaciones del issue.
+func (s *Store) mergeHistory(ctx context.Context, issueID int64) ([]HistoryEntry, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, action, created_at, author, author_kind, author_via, source, fingerprint, other_issue_id, other_title,
+			COALESCE(from_status, ''), COALESCE(to_status, '')
+		FROM issue_merges WHERE issue_id = $1 ORDER BY created_at, id`, issueID)
+	if err != nil {
+		return nil, fmt.Errorf("read merge history: %w", err)
+	}
+	out, err := db.CollectRows(rows, func(r db.CollectableRow) (HistoryEntry, error) {
+		var e HistoryEntry
+		var author, kind, authorVia *string
+		err := r.Scan(&e.ID, &e.Type, &e.At, &author, &kind, &authorVia, &e.Source, &e.Fingerprint, &e.OtherIssueID, &e.OtherTitle,
+			&e.From, &e.To)
+		e.Author = actorOf(author, kind, authorVia)
+		return e, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read merge history: %w", err)
+	}
+	return out, nil
 }

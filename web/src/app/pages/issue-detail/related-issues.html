@@ -1,0 +1,105 @@
+@if (loading()) {
+  <div aria-busy="true" [attr.aria-label]="t('related.loading')">
+    <span class="sp-skeleton" style="width: 50%; height: 0.8rem"></span>
+    <span class="sp-skeleton" style="width: 30%; height: 0.7rem; margin-top: 0.6rem"></span>
+  </div>
+} @else if (failed()) {
+  <p class="empty" role="alert">
+    {{ t('related.error') }}
+    <button type="button" class="link" (click)="retry()">{{ t('common.retry') }}</button>
+  </p>
+} @else {
+  <p class="hint">{{ t('related.hint') }}</p>
+  @if (rows().length) {
+    <ul class="rel">
+      @for (r of rows(); track r.issue.id) {
+        <li class="rel__item">
+          <div class="rel__body">
+            <a class="rel__title" [routerLink]="['/issues', r.issue.id]">
+              <span class="rel__id tnum">#{{ r.issue.id }}</span>
+              @if (r.type) {
+                <span class="rel__type">{{ r.type }}</span>
+              }
+              <span class="rel__message">{{ r.message }}</span>
+            </a>
+            <p class="rel__meta">
+              @if (r.issue.status !== 'open') {
+                <span class="sp-badge sp-badge--sm" [class]="statusBadge[r.issue.status]">{{ t(statusLabel[r.issue.status]) }}</span>
+              }
+              <span class="rel__fact"><svg appIcon="intersect"></svg>{{ r.together }}</span>
+              <time [attr.datetime]="r.issue.last_together" [attr.title]="r.lastTitle">{{ r.last }}</time>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn rel__action"
+            [attr.aria-label]="t('related.mergeLabel', { id: r.issue.id })"
+            [attr.title]="t('related.mergeLabel', { id: r.issue.id })"
+            (click)="askMerge(r.issue)"
+          >
+            <svg appIcon="arrows-merge"></svg>
+            {{ t('related.merge') }}
+          </button>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="empty">{{ t('related.empty') }}</p>
+  }
+  @if (related()?.pending) {
+    <p class="note"><svg appIcon="clock"></svg>{{ t('related.pending') }}</p>
+  }
+
+  @if (mergedRows().length) {
+    <h4 class="sub">{{ t('related.merged') }}</h4>
+    <ul class="rel">
+      @for (m of mergedRows(); track m.fp.fingerprint) {
+        <li class="rel__item">
+          <div class="rel__body">
+            <p class="rel__title rel__title--static">
+              @if (m.type) {
+                <span class="rel__type">{{ m.type }}</span>
+              }
+              <span class="rel__message">{{ m.message }}</span>
+            </p>
+            <p class="rel__meta">
+              @if (m.fp.status !== 'open') {
+                <span class="sp-badge sp-badge--sm" [class]="statusBadge[m.fp.status]">{{ t(statusLabel[m.fp.status]) }}</span>
+              }
+              <span>{{ t('related.wasIssue', { id: m.fp.origin_issue_id }) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ m.events }}</span>
+              <span aria-hidden="true">·</span>
+              <time [attr.datetime]="m.fp.last_seen" [attr.title]="m.lastTitle">{{ m.last }}</time>
+              <code class="rel__fp" [attr.title]="m.fp.fingerprint">{{ m.fp.fingerprint.slice(0, 8) }}</code>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn rel__action"
+            [attr.aria-label]="t('related.splitLabel', { id: m.fp.origin_issue_id })"
+            [attr.title]="t('related.splitLabel', { id: m.fp.origin_issue_id })"
+            (click)="ask({ kind: 'split', id: m.fp.origin_issue_id, fingerprint: m.fp.fingerprint })"
+          >
+            <svg appIcon="arrows-split"></svg>
+            {{ t('related.split') }}
+          </button>
+        </li>
+      }
+    </ul>
+  }
+}
+
+@if (dialog(); as d) {
+  <app-confirm-dialog
+    [heading]="d.heading"
+    [text]="d.text"
+    [confirmLabel]="d.confirm"
+    [cancelLabel]="t('merge.cancel')"
+    [busyLabel]="d.busy"
+    [busy]="busy()"
+    [error]="confirmError()"
+    (confirmed)="run()"
+    (cancelled)="cancel()"
+  />
+}

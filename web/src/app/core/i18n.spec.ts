@@ -56,6 +56,10 @@ const ALLOWED = new Set([
   ...['releases', 'env', 'page', 'new', 'continued', 'stopped', 'issues'],
   // Tipos y orígenes del historial.
   ...['comment', 'ui', 'api', 'mcp', 'ingest', 'deploy', 'assignment'],
+  // Fusionar y separar: el origen de la línea de órdenes, el tipo del historial y la acción.
+  ...['cli', 'unmerge', 'split'],
+  // Lo que recorre el foco dentro del modal de confirmar.
+  'button, input:not([disabled])',
   // El asignado: sus campos, los términos de la búsqueda y la referencia al filtro.
   ...['name', 'kind', 'assigned', 'unassigned', 'me', 'filterInput'],
   // Claves y valores del lenguaje de búsqueda, y las teclas del autocompletado.

@@ -352,7 +352,7 @@ func validAssignSource(s string) bool {
 func (s *Store) assignmentHistory(ctx context.Context, issueID int64) ([]HistoryEntry, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, created_at, author, author_kind, author_via, source, from_name, from_kind, to_name, to_kind
-		FROM issue_assignment_changes WHERE issue_id = $1 ORDER BY created_at, id`, issueID)
+		FROM issue_assignment_changes WHERE issue_id = $1 AND merged_fingerprint IS NULL ORDER BY created_at, id`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("read assignments: %w", err)
 	}

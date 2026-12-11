@@ -837,7 +837,7 @@ export const es = {
   'consent.scope.read': 'Leer',
   'consent.scope.readHint': 'Errores, eventos, releases, monitores y su historial.',
   'consent.scope.write': 'Escribir',
-  'consent.scope.writeHint': 'Comentar, asignar y cambiar el estado de los errores.',
+  'consent.scope.writeHint': 'Comentar, asignar, cambiar el estado de los errores y fusionarlos.',
   'consent.note':
     'Lo que haga quedará en el historial como «{login} vía {client}». Puedes quitarle el acceso cuando quieras en Aplicaciones conectadas.',
   'consent.allow': 'Dar acceso',
@@ -886,7 +886,7 @@ export const es = {
   'role.member': 'Miembro',
   'people.title': 'Personas',
   'people.lede':
-    'Quienes han entrado. Los miembros ven, comentan, asignan y cambian estados; los administradores gestionan además proyectos, filtros, reglas de aviso, resúmenes, monitores, integraciones, personas y tokens.',
+    'Quienes han entrado. Los miembros ven, comentan, asignan, cambian estados y fusionan y separan errores; los administradores gestionan además proyectos, filtros, reglas de aviso, resúmenes, monitores, integraciones, personas y tokens.',
   'people.loading': 'Cargando las personas',
   'people.error': 'No se han podido cargar las personas.',
   'people.empty': 'Todavía no ha entrado nadie.',
@@ -922,7 +922,7 @@ export const es = {
   'tokens.scope.readHint': 'Errores, eventos, releases, monitores y su historial.',
   'tokens.scope.write': 'Escribir',
   'tokens.scope.writeHint':
-    'Además, comentar, asignar y cambiar el estado de los errores, y apuntar releases y despliegues.',
+    'Además, comentar, asignar, cambiar el estado de los errores, fusionarlos y separarlos, y apuntar releases y despliegues.',
   'tokens.scope.admin': 'Administrar',
   'tokens.scope.adminHint':
     'Todo lo de un administrador: proyectos, filtros, reglas de aviso, resúmenes, monitores, personas y tokens.',
@@ -966,6 +966,66 @@ export const es = {
   'consent.projects.some': 'Solo estos',
   'consent.projects.none': 'Elige al menos un proyecto.',
   'apps.allProjects': 'Todos los proyectos',
+
+  // Issues relacionados por traza y span, fusionar y separar.
+  'related.title': 'Visto junto con',
+  'related.hint':
+    'Errores con eventos en la misma traza y el mismo span que este: muchas veces, el mismo fallo en otra capa.',
+  'related.empty': 'Ningún otro error ha salido en la misma traza y el mismo span.',
+  'related.pending': 'Aún se están indexando eventos antiguos; pueden salir más.',
+  'related.loading': 'Cargando los errores relacionados',
+  'related.error': 'No se han podido cargar los errores relacionados.',
+  'related.together.one': 'Juntos en {n} span',
+  'related.together.other': 'Juntos en {n} spans',
+  'related.last': 'el último {ago}',
+  'related.merge': 'Fusionar aquí',
+  'related.mergeLabel': 'Fusionar el #{id} en este error',
+  'related.merged': 'Fusionados en este error',
+  'related.wasIssue': 'Era el #{id}',
+  'related.events.one': '{n} evento',
+  'related.events.other': '{n} eventos',
+  'related.split': 'Separar',
+  'related.splitLabel': 'Separar el #{id} en un error propio',
+  'merge.title': '¿Fusionar el #{id} en este error?',
+  'merge.text':
+    'Sus eventos, recuentos, etiquetas, usuarios, comentarios, enlaces y avisos pendientes pasan a este, y también sus eventos futuros. El #{id} desaparece; si luego lo separas, recupera su estado, su asignación y su historial de los dos, pero sus comentarios y enlaces se quedan aquí y los contadores de las reglas de aviso empiezan de cero.',
+  'merge.statuses':
+    'Sus estados, o las releases en que se resolvieron, no coinciden: el error que quede pasará a abierto.',
+  'merge.confirm': 'Fusionar',
+  'merge.busy': 'Fusionando…',
+  'merge.cancel': 'Cancelar',
+  'merge.done': 'Fusionado en el #{id}',
+  'split.title': '¿Separar el #{id}?',
+  'split.text':
+    'Su huella, sus eventos guardados, su estado, su asignación y su historial vuelven a un error propio, y sus eventos futuros también irán a él. Sus comentarios y enlaces se quedan aquí.',
+  'split.confirm': 'Separar',
+  'split.busy': 'Separando…',
+  'split.done': 'Separado en el #{id}',
+  'list.select': 'Seleccionar {title}',
+  'list.selected.one': '{n} seleccionado',
+  'list.selected.other': '{n} seleccionados',
+  'list.merge': 'Fusionar…',
+  'list.mergeHint': 'Fusionar los errores elegidos en uno',
+  'list.split': 'Separar fusionados',
+  'list.splitHint': 'Separar en errores propios las huellas fusionadas en los errores elegidos',
+  'list.clearSelection': 'Quitar la selección',
+  'list.mergeTitle': 'Fusionar {n} errores',
+  'list.mergeText':
+    'Elige el error que queda. Los eventos, recuentos, etiquetas, usuarios, comentarios, enlaces y avisos pendientes de los demás pasan a él, y también sus eventos futuros. Si luego los separas, recuperan su estado, su asignación y su historial de los dos, pero sus comentarios y enlaces se quedan en él y los contadores de las reglas de aviso empiezan de cero.',
+  'list.splitTitle.one': '¿Separar lo fusionado en {n} error?',
+  'list.splitTitle.other': '¿Separar lo fusionado en {n} errores?',
+  'list.splitText':
+    'Cada huella fusionada en ellos vuelve a un error propio, con sus eventos guardados, su estado, su asignación y su historial, y sus eventos futuros también irán a él. Los comentarios y los enlaces se quedan donde están.',
+  'list.mergeInto': 'Fusionar en el #{id}',
+  'list.mergeProjects': 'Solo se pueden fusionar errores del mismo proyecto.',
+  'list.mergedInto': 'Fusionados en el #{id}',
+  'list.splitDone.one': '{n} huella separada',
+  'list.splitDone.other': '{n} huellas separadas',
+  'list.splitNone': 'Ninguno de estos errores tiene huellas fusionadas.',
+  'history.merged': 'fusionó aquí',
+  'history.unmerged': 'separó este error y',
+  'history.mergedStatus': 'y su estado pasó',
+  'history.source.cli': 'desde la línea de órdenes',
 };
 
 export type Key = keyof typeof es;

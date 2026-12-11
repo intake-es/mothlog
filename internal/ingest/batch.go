@@ -286,8 +286,11 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 	for _, it := range items {
 		it.res, it.err = Result{}, nil
 	}
-	seen, issues, releases, err := readBatch(ctx, tx, items)
+	seen, issues, merged, releases, err := readBatch(ctx, tx, items)
 	if err != nil {
+		return err
+	}
+	if err := checkMerged(ctx, tx, merged, issues); err != nil {
 		return err
 	}
 	var (
@@ -300,6 +303,8 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 		tags        = map[tagKey]*tagCount{}
 		users       = map[userKey]bool{}
 		hashKey     []byte
+		mergedFPs   = map[issueKey]*store.MergedCount{}
+		mergedOrder []issueKey
 	)
 	for _, it := range items {
 		ev := it.ev
@@ -326,30 +331,53 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 		// Como findIssue: la huella actual y, si no hay issue, las de las
 		// versiones anteriores.
 		var is *batchIssue
+		var via issueKey
 		for _, fp := range it.g.Fingerprints() {
 			if is = issues[issueKey{it.projectID, fp}]; is != nil {
+				via = issueKey{it.projectID, fp}
 				break
 			}
 		}
+		mergedFP := ""
+		if merged[via] {
+			mergedFP = via.fingerprint
+		}
 		if is == nil {
-			id, err := createIssue(ctx, tx, it, hour)
+			id, err := createIssue(ctx, tx, it.projectID, it.g, ev, hour, it.now)
 			if err != nil {
 				return err
 			}
+			key := ik
 			if id != 0 {
 				is = &batchIssue{lockedIssue: lockedIssue{id: id, status: "open", storedHour: &hour, storedInHour: 1, lastStoredAt: &it.now}}
 				res.Outcome = New
 			} else {
-				found, err := lockIssue(ctx, tx, it.projectID, it.g.Fingerprint)
+				// Otro lo ha abierto, o la huella se ha fusionado en otro issue
+				// mientras se leía el lote: se busca como findIssue.
+				found, err := findIssue(ctx, tx, it.projectID, it.g)
 				if err != nil {
 					return err
 				}
 				if found == nil {
 					return errors.New("the issue disappeared after a conflict")
 				}
-				is = &batchIssue{lockedIssue: *found}
+				if is = byID[found.id]; is == nil {
+					for _, o := range issues {
+						if o.id == found.id {
+							is = o
+							break
+						}
+					}
+				}
+				if is == nil {
+					is = &batchIssue{lockedIssue: *found}
+				}
+				if found.merged != "" {
+					key, mergedFP = issueKey{it.projectID, found.merged}, found.merged
+					via, merged[key] = key, true
+				}
 			}
-			issues[ik] = is
+			issues[key] = is
 		}
 		if _, ok := byID[is.id]; !ok {
 			byID[is.id] = is
@@ -394,6 +422,16 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 			}
 			is.first, is.last = minTime(is.first, ev.Timestamp), maxTime(is.last, ev.Timestamp)
 			is.events++
+			if mergedFP != "" {
+				mc := mergedFPs[via]
+				if mc == nil {
+					mc = &store.MergedCount{ProjectID: via.projectID, Fingerprint: mergedFP, First: ev.Timestamp, Last: ev.Timestamp}
+					mergedFPs[via] = mc
+					mergedOrder = append(mergedOrder, via)
+				}
+				mc.Count++
+				mc.First, mc.Last = minTime(mc.First, ev.Timestamp), maxTime(mc.Last, ev.Timestamp)
+			}
 		}
 
 		sk := statKey{is.id, ev.Release, ev.Environment}
@@ -427,7 +465,8 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 		}
 
 		if res.Dropped == "" {
-			inserts = append(inserts, store.NewEvent{IssueID: is.id, ProjectID: it.projectID, Event: ev, ReceivedAt: it.now, Encoded: it.data})
+			inserts = append(inserts, store.NewEvent{IssueID: is.id, ProjectID: it.projectID, Event: ev, ReceivedAt: it.now, Encoded: it.data,
+				Fingerprint: mergedFP})
 			seen[ek] = true
 		}
 		it.res = res
@@ -458,6 +497,14 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 	for _, q := range tagsQueries(tx.Dialect(), tags, users) {
 		writes.Queue(q.sql, q.args...)
 	}
+	if len(mergedOrder) > 0 {
+		counts := make([]store.MergedCount, len(mergedOrder))
+		for i, k := range mergedOrder {
+			counts[i] = *mergedFPs[k]
+		}
+		sql, args := store.CountMergedQuery(tx.Dialect(), counts)
+		writes.Queue(sql, args...)
+	}
 	if err := tx.SendBatch(ctx, writes); err != nil {
 		if errors.Is(err, errConflict) {
 			return err
@@ -482,8 +529,10 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 
 // readBatch lee en una sola ida y vuelta lo que el lote necesita saber
 // antes de decidir: qué event_id ya están guardados, los issues que ya
-// existen, que bloquea por orden de id, y qué releases existen ya.
-func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bool, map[issueKey]*batchIssue, map[releaseKey]bool, error) {
+// existen, que bloquea por orden de id, y qué releases existen ya. Una huella
+// fusionada en otro issue da ese issue, y merged la marca.
+func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bool, map[issueKey]*batchIssue, map[issueKey]bool,
+	map[releaseKey]bool, error) {
 	var (
 		evProjects, isProjects, relProjects []int64
 		evIDs, fps, versions                []string
@@ -505,6 +554,8 @@ func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bo
 	}
 	seen := map[eventKey]bool{}
 	issues := map[issueKey]*batchIssue{}
+	merged := map[issueKey]bool{}
+	byID := map[int64]*batchIssue{}
 	// Una release que ya estaba no es nueva para ningún evento del lote.
 	releases := map[releaseKey]bool{}
 
@@ -522,17 +573,35 @@ func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bo
 		})
 	var ik issueKey
 	var li lockedIssue
+	var own string
+	// Un issue al que llegan dos huellas del lote, la suya y una fusionada,
+	// sale dos veces y es el mismo batchIssue.
 	reads.Queue(`
-		SELECT i.id, i.project_id, i.fingerprint, i.status, COALESCE(i.resolved_in_release, ''), COALESCE(i.fixed_in_release, ''),
-			i.resolved_at, i.stored_hour, i.stored_in_hour, i.last_stored_at
+		SELECT i.id, m.project_id, m.fingerprint, i.fingerprint, i.status, COALESCE(i.resolved_in_release, ''),
+			COALESCE(i.fixed_in_release, ''), i.resolved_at, i.stored_hour, i.stored_in_hour, i.last_stored_at
 		FROM issues i
-		JOIN `+d.Unnest("k", 1, "project_id bigint", "fingerprint text")+`
-			ON i.project_id = k.project_id AND i.fingerprint = k.fingerprint
+		JOIN (
+			SELECT k.project_id, k.fingerprint, o.id AS issue_id
+			FROM `+d.Unnest("k", 1, "project_id bigint", "fingerprint text")+`
+			JOIN issues o ON o.project_id = k.project_id AND o.fingerprint = k.fingerprint
+			UNION ALL
+			SELECT k.project_id, k.fingerprint, f.issue_id
+			FROM `+d.Unnest("k", 1, "project_id bigint", "fingerprint text")+`
+			JOIN issue_fingerprints f ON f.project_id = k.project_id AND f.fingerprint = k.fingerprint
+		) m ON i.id = m.issue_id
 		ORDER BY i.id`+d.ForUpdate("i"), isProjects, fps).
 		Query(func(rows db.Rows) error {
-			return db.ForEachRow(rows, []any{&li.id, &ik.projectID, &ik.fingerprint, &li.status, &li.resolvedIn, &li.fixedIn,
+			return db.ForEachRow(rows, []any{&li.id, &ik.projectID, &ik.fingerprint, &own, &li.status, &li.resolvedIn, &li.fixedIn,
 				&li.resolvedAt, &li.storedHour, &li.storedInHour, &li.lastStoredAt}, func() error {
-				issues[ik] = &batchIssue{lockedIssue: li}
+				is := byID[li.id]
+				if is == nil {
+					is = &batchIssue{lockedIssue: li}
+					byID[li.id] = is
+				}
+				issues[ik] = is
+				if own != ik.fingerprint {
+					merged[ik] = true
+				}
 				return nil
 			})
 		})
@@ -550,28 +619,74 @@ func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bo
 			})
 	}
 	if err := tx.SendBatch(ctx, reads); err != nil {
-		return nil, nil, nil, fmt.Errorf("read batch: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("read batch: %w", err)
 	}
-	return seen, issues, releases, nil
+	return seen, issues, merged, releases, nil
+}
+
+// checkMerged comprueba que las huellas fusionadas del lote siguen llevando al
+// issue que se ha bloqueado. Si una se ha separado (o fusionado en otro)
+// mientras el lote esperaba el bloqueo, el lote se repite evento a evento, y
+// ahí lockIssue vuelve a buscar su issue.
+func checkMerged(ctx context.Context, tx db.Tx, merged map[issueKey]bool, issues map[issueKey]*batchIssue) error {
+	if len(merged) == 0 {
+		return nil
+	}
+	var projects []int64
+	var fps []string
+	for k := range merged {
+		projects, fps = append(projects, k.projectID), append(fps, k.fingerprint)
+	}
+	d := tx.Dialect()
+	rows, err := tx.Query(ctx, `
+		SELECT k.project_id, k.fingerprint, COALESCE(f.issue_id, 0)
+		FROM `+d.Unnest("k", 1, "project_id bigint", "fingerprint text")+`
+		LEFT JOIN issue_fingerprints f ON f.project_id = k.project_id AND f.fingerprint = k.fingerprint`, projects, fps)
+	if err != nil {
+		return fmt.Errorf("check merged fingerprints: %w", err)
+	}
+	var k issueKey
+	var now int64
+	return db.ForEachRow(rows, []any{&k.projectID, &k.fingerprint, &now}, func() error {
+		if is := issues[k]; is == nil || is.id != now {
+			return fmt.Errorf("%w: fingerprint merged or split while the batch waited", errConflict)
+		}
+		return nil
+	})
 }
 
 // createIssue abre el issue con el evento; devuelve 0 si otro lo ha abierto
-// a la vez.
-func createIssue(ctx context.Context, tx db.Tx, it *pending, hour time.Time) (int64, error) {
+// a la vez o si alguna huella del evento (la de la versión actual de la
+// agrupación o las de las anteriores) está fusionada en otro issue. Lo
+// segundo pasa si MergeIssues borra el issue de la huella mientras el evento
+// lo busca: la búsqueda no encuentra fila, o el INSERT espera a que acabe y
+// entonces entra. Por eso se mira después, en otra sentencia, que ya ve lo
+// que la fusión ha confirmado, y el issue se deshace.
+func createIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping, ev *event.Event, hour, now time.Time) (int64, error) {
 	var id int64
-	g, ev := it.g, it.ev
 	err := tx.QueryRow(ctx, `
 		INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, first_seen, last_seen, event_count,
 			stored_hour, stored_in_hour, last_stored_at, first_release, grouping_version)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10, $11)
 		ON CONFLICT (project_id, fingerprint) DO NOTHING
 		RETURNING id`,
-		it.projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, it.now, nullable(ev.Release), g.Version).Scan(&id)
+		projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, now, nullable(ev.Release), g.Version).Scan(&id)
 	if errors.Is(err, db.ErrNoRows) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, fmt.Errorf("create issue: %w", err)
+	}
+	var merged bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issue_fingerprints WHERE project_id = $1 AND `+
+		tx.Dialect().InList("fingerprint", "$2")+`)`, projectID, g.Fingerprints()).Scan(&merged); err != nil {
+		return 0, fmt.Errorf("find merged fingerprint: %w", err)
+	}
+	if merged {
+		if _, err := tx.Exec(ctx, `DELETE FROM issues WHERE id = $1`, id); err != nil {
+			return 0, fmt.Errorf("undo issue: %w", err)
+		}
+		return 0, nil
 	}
 	return id, nil
 }

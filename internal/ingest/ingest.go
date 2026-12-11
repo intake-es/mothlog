@@ -224,26 +224,21 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 	}
 	if found == nil {
 		// Si otro evento con la misma huella abre el issue a la vez, el insert
-		// espera a que acabe y no inserta; entonces se trata como uno que ya existía.
-		err := tx.QueryRow(ctx, `
-			INSERT INTO issues (project_id, fingerprint, title, culprit, type, level, first_seen, last_seen, event_count,
-				stored_hour, stored_in_hour, last_stored_at, first_release, grouping_version)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1, $8, 1, $9, $10, $11)
-			ON CONFLICT (project_id, fingerprint) DO NOTHING
-			RETURNING id`,
-			projectID, g.Fingerprint, g.Title, g.Culprit, g.Type, ev.Level, ev.Timestamp, hour, now, nullable(ev.Release), g.Version).Scan(&res.IssueID)
-		switch {
-		case err == nil:
-			res.Outcome = New
-		case errors.Is(err, db.ErrNoRows):
-			if found, err = lockIssue(ctx, tx, projectID, g.Fingerprint); err != nil {
+		// espera a que acabe y no inserta; entonces se trata como uno que ya
+		// existía. También si la huella se acaba de fusionar en otro issue.
+		id, err := createIssue(ctx, tx, projectID, g, ev, hour, now)
+		if err != nil {
+			return res, err
+		}
+		if id != 0 {
+			res.IssueID, res.Outcome = id, New
+		} else {
+			if found, err = findIssue(ctx, tx, projectID, g); err != nil {
 				return res, err
 			}
 			if found == nil {
 				return res, errors.New("the issue disappeared after a conflict")
 			}
-		default:
-			return res, fmt.Errorf("create issue: %w", err)
 		}
 	}
 
@@ -304,6 +299,13 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 		if err != nil {
 			return res, fmt.Errorf("update issue: %w", err)
 		}
+		// Como en el lote, la huella fusionada cuenta el evento aunque no se
+		// guarde, para que al separarla salga con sus recuentos.
+		if found.merged != "" {
+			if err := store.CountMergedFingerprint(ctx, tx, projectID, found.merged, 1, ev.Timestamp, ev.Timestamp); err != nil {
+				return res, err
+			}
+		}
 		if regressed {
 			if err := store.RecordRegression(ctx, tx, found.id, found.status, ev.Release); err != nil {
 				return res, err
@@ -317,7 +319,12 @@ func (in *Ingester) save(ctx context.Context, tx db.Tx, projectID int64, ev *eve
 		return res, in.recordTags(ctx, tx, res.IssueID, ev)
 	}
 
-	eventRow, err := store.InsertEvent(ctx, tx, store.NewEvent{IssueID: res.IssueID, ProjectID: projectID, Event: ev, ReceivedAt: now, Encoded: data})
+	merged := ""
+	if found != nil {
+		merged = found.merged
+	}
+	eventRow, err := store.InsertEvent(ctx, tx, store.NewEvent{IssueID: res.IssueID, ProjectID: projectID, Event: ev, ReceivedAt: now,
+		Encoded: data, Fingerprint: merged})
 	if err != nil {
 		return res, err
 	}
@@ -336,12 +343,14 @@ type lockedIssue struct {
 	storedHour   *time.Time
 	storedInHour int
 	lastStoredAt *time.Time
+	// merged es la huella del evento si es la de un issue fusionado en este.
+	merged string
 }
 
 // findIssue bloquea el issue del evento: el de su huella con la versión
 // actual de la agrupación o, si no hay, el de la primera versión anterior que
 // tenga uno. Así los issues abiertos con una versión vieja siguen recibiendo
-// sus eventos.
+// sus eventos. Una huella fusionada en otro issue lleva a ese.
 func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*lockedIssue, error) {
 	for _, fp := range g.Fingerprints() {
 		found, err := lockIssue(ctx, tx, projectID, fp)
@@ -352,12 +361,38 @@ func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*loc
 	return nil, nil
 }
 
+// lockIssue bloquea el issue de la huella fp: el issue en que está fusionada
+// o, si no, el suyo. Si se separa o se fusiona en otro mientras espera el
+// bloqueo, la búsqueda ya no vale: se repite, con lo que la separación o la
+// fusión ha dejado.
 func lockIssue(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {
+	for range 3 {
+		li, err := lockIssueOnce(ctx, tx, projectID, fp)
+		if err != nil || li == nil || li.merged == "" {
+			return li, err
+		}
+		var still bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2 AND issue_id = $3)`,
+			projectID, fp, li.id).Scan(&still); err != nil {
+			return nil, fmt.Errorf("check merged fingerprint: %w", err)
+		}
+		if still {
+			return li, nil
+		}
+	}
+	return nil, fmt.Errorf("fingerprint %s keeps moving between issues", fp)
+}
+
+func lockIssueOnce(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {
 	var li lockedIssue
+	var own string
 	err := tx.QueryRow(ctx, `
-		SELECT id, status, COALESCE(resolved_in_release, ''), COALESCE(fixed_in_release, ''), resolved_at,
+		SELECT id, fingerprint, status, COALESCE(resolved_in_release, ''), COALESCE(fixed_in_release, ''), resolved_at,
 			stored_hour, stored_in_hour, last_stored_at FROM issues
-		WHERE project_id = $1 AND fingerprint = $2`+tx.Dialect().ForUpdate(), projectID, fp).Scan(&li.id, &li.status, &li.resolvedIn, &li.fixedIn, &li.resolvedAt,
+		WHERE id = COALESCE(
+			(SELECT f.issue_id FROM issue_fingerprints f WHERE f.project_id = $1 AND f.fingerprint = $2),
+			(SELECT o.id FROM issues o WHERE o.project_id = $1 AND o.fingerprint = $2))`+tx.Dialect().ForUpdate(),
+		projectID, fp).Scan(&li.id, &own, &li.status, &li.resolvedIn, &li.fixedIn, &li.resolvedAt,
 		&li.storedHour, &li.storedInHour, &li.lastStoredAt)
 	if errors.Is(err, db.ErrNoRows) {
 		return nil, nil
@@ -365,52 +400,19 @@ func lockIssue(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lock
 	if err != nil {
 		return nil, fmt.Errorf("find issue: %w", err)
 	}
+	if own != fp {
+		li.merged = fp
+	}
 	return &li, nil
 }
 
 // transition da el estado del issue tras llegarle un evento y si es una
-// regresión. Resuelto a mano, cualquier evento lo reabre. En resolved_next,
-// uno de una release posterior a la que tenía al resolverse; resuelto con el
-// despliegue de fixedIn, uno de esa release o de una posterior. Sin release
-// no se sabe y no lo reabre. cmp compara dos releases como
-// store.CompareReleases: por su número si se leen como versiones; si no, por
-// cuándo se vieron, y entonces la release que crea el propio evento
-// (newRelease) no cuenta como posterior, porque puede ser la de un cliente que
-// no ha actualizado; una que no está en la tabla, sí.
+// regresión; la regla es la de store.ReopenTransition, que también usa
+// separar una huella fusionada.
 func transition(status, resolvedIn, fixedIn, release string, newRelease bool,
 	cmp func(a, b string) (c int, ok, byVersion bool, err error),
 ) (string, bool, error) {
-	// after dice si release va después de than o, con orEqual, si es la misma
-	// versión con otro nombre (1.1.0+build.2 y 1.1.0).
-	after := func(than string, orEqual bool) (bool, error) {
-		if release == "" {
-			return false, nil
-		}
-		c, ok, byVersion, err := cmp(release, than)
-		if err != nil || (newRelease && !byVersion) {
-			return false, err
-		}
-		return !ok || c > 0 || (orEqual && c == 0), nil
-	}
-	var reopen bool
-	var err error
-	switch {
-	case status == "resolved" && fixedIn == "":
-		reopen = true
-	case status == "resolved" && release == fixedIn:
-		reopen = true
-	case status == "resolved":
-		reopen, err = after(fixedIn, true)
-	case status == "resolved_next" && release != resolvedIn:
-		reopen, err = after(resolvedIn, false)
-	}
-	if err != nil {
-		return status, false, err
-	}
-	if reopen {
-		return "open", true, nil
-	}
-	return status, false, nil
+	return store.ReopenTransition(status, resolvedIn, fixedIn, release, newRelease, cmp)
 }
 
 func validID(id string) bool {

@@ -50,6 +50,32 @@ export const API_ERRORS_ES: readonly (readonly [RegExp, string])[] = [
   [/^(.+): nobody has signed in with the login (.+)$/, '$1: nadie ha entrado con el login $2'],
   [/^(.+): the role is admin or member$/, '$1: el rol es admin o member'],
   [
+    /^(.+): that is the issue's own fingerprint; only fingerprints merged into it can be split off$/,
+    '$1: es la huella propia del issue; solo se pueden separar las huellas fusionadas en él',
+  ],
+  [
+    /^(.+): only issues of the same project can be merged$/,
+    '$1: solo se pueden fusionar issues del mismo proyecto',
+  ],
+  [
+    /^(.+): at most (.+) issues can be merged at once$/,
+    '$1: se pueden fusionar como mucho $2 issues a la vez',
+  ],
+  [
+    /^(.+): fingerprint (.+) is not merged into issue (.+)$/,
+    '$1: la huella $2 no está fusionada en el issue $3',
+  ],
+  [
+    /^(.+): an issue can't be merged into itself$/,
+    '$1: un issue no se puede fusionar consigo mismo',
+  ],
+  [/^(.+): give at least one issue to merge$/, '$1: indica al menos un issue que fusionar'],
+  [
+    /^the body must be \{"issues": \[<id>, \.\.\.\]\}$/,
+    'el cuerpo debe ser {"issues": [<id>, ...]}',
+  ],
+  [/^the body must be \{"fingerprint": "\.\.\."\}$/, 'el cuerpo debe ser {"fingerprint": "..."}'],
+  [
     /^issue (.+): none of its events are left in Sentry, and retention would delete it without events$/,
     'issue $1: no queda ningún evento suyo en Sentry, y sin eventos la retención lo borraría',
   ],

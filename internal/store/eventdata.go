@@ -82,6 +82,9 @@ type EncodedEvent struct {
 	OrganizationID string
 	// Summary es «Tipo: valor» de la excepción lanzada, o el mensaje si no hay excepción.
 	Summary string
+	// TraceID y SpanID son los de contexts.trace, en hexadecimal en
+	// minúscula; vacíos si no los trae o no lo parecen.
+	TraceID, SpanID string
 }
 
 // EncodeEvent prepara ev para guardarlo. No cambia ev.
@@ -101,7 +104,59 @@ func EncodeEvent(ev *event.Event) (EncodedEvent, error) {
 		OrganizationID: ev.Tags["organization_id"],
 		Summary:        EventSummaryLine(ev),
 	}
+	e.TraceID, e.SpanID = TraceOf(ev.Contexts)
 	return e, nil
+}
+
+// TraceOf saca trace_id y span_id de contexts.trace. Un valor que no es un
+// texto hexadecimal de hasta 64 caracteres no cuenta. El span solo cuenta si
+// es uno de verdad, con op u origin: sin span activo, los SDK mandan el
+// span_id del contexto de propagación, que dura lo que la traza (en un
+// proceso sin transacciones, lo que el proceso) y juntaría todos sus errores.
+func TraceOf(contexts json.RawMessage) (traceID, spanID string) {
+	if len(contexts) == 0 {
+		return "", ""
+	}
+	var c struct {
+		Trace json.RawMessage `json:"trace"`
+	}
+	if json.Unmarshal(contexts, &c) != nil || len(c.Trace) == 0 {
+		return "", ""
+	}
+	var t map[string]json.RawMessage
+	if json.Unmarshal(c.Trace, &t) != nil {
+		return "", ""
+	}
+	traceID = traceHex(t["trace_id"])
+	if traceText(t["op"]) == "" && traceText(t["origin"]) == "" {
+		return traceID, ""
+	}
+	return traceID, traceHex(t["span_id"])
+}
+
+func traceText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
+}
+
+func traceHex(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	s = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))
+	if s == "" || len(s) > 64 || strings.Trim(s, "0") == "" {
+		return ""
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return ""
+		}
+	}
+	return s
 }
 
 func canonicalRaw(b json.RawMessage) json.RawMessage {
@@ -181,6 +236,9 @@ type NewEvent struct {
 	Event      *event.Event
 	ReceivedAt time.Time
 	Encoded    EncodedEvent
+	// Fingerprint es la huella con que llegó si es la de un issue fusionado
+	// en IssueID; vacía si es la del propio issue.
+	Fingerprint string
 }
 
 // InsertEvent guarda el evento ya codificado. Devuelve su id, o 0 si ese
@@ -190,12 +248,13 @@ func InsertEvent(ctx context.Context, q execQuerier, e NewEvent) (int64, error) 
 	var id int64
 	err := q.QueryRow(ctx, `
 		INSERT INTO events (issue_id, project_id, event_id, occurred_at, received_at, release, environment,
-			data_zstd, user_label, user_ident, organization_id, summary)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''))
+			data_zstd, user_label, user_ident, organization_id, summary, trace_id, span_id, fingerprint)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''),
+			$13, $14, NULLIF($15, ''))
 		ON CONFLICT (project_id, event_id) DO NOTHING
 		RETURNING id`,
 		e.IssueID, e.ProjectID, ev.ID, ev.Timestamp, e.ReceivedAt, ev.Release, ev.Environment,
-		enc.Data, enc.UserLabel, enc.UserIdent, enc.OrganizationID, enc.Summary).Scan(&id)
+		enc.Data, enc.UserLabel, enc.UserIdent, enc.OrganizationID, enc.Summary, enc.TraceID, enc.SpanID, e.Fingerprint).Scan(&id)
 	if errors.Is(err, db.ErrNoRows) {
 		return 0, nil
 	}
@@ -215,6 +274,7 @@ func InsertEventsQuery(d db.Dialect, es []NewEvent) (string, []any) {
 	occurred, received := make([]time.Time, n), make([]time.Time, n)
 	data := make([][]byte, n)
 	labels, idents, orgs, summaries := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
+	traces, spans, fps := make([]string, n), make([]string, n), make([]string, n)
 	for i, e := range es {
 		ev, enc := e.Event, e.Encoded
 		issues[i], projects[i], ids[i] = e.IssueID, e.ProjectID, ev.ID
@@ -222,16 +282,18 @@ func InsertEventsQuery(d db.Dialect, es []NewEvent) (string, []any) {
 		releases[i], envs[i] = ev.Release, ev.Environment
 		data[i] = enc.Data
 		labels[i], idents[i], orgs[i], summaries[i] = enc.UserLabel, enc.UserIdent, enc.OrganizationID, enc.Summary
+		traces[i], spans[i], fps[i] = enc.TraceID, enc.SpanID, e.Fingerprint
 	}
 	return `
 		INSERT INTO events (issue_id, project_id, event_id, occurred_at, received_at, release, environment,
-			data_zstd, user_label, user_ident, organization_id, summary)
+			data_zstd, user_label, user_ident, organization_id, summary, trace_id, span_id, fingerprint)
 		SELECT issue_id, project_id, event_id, occurred_at, received_at, NULLIF(release, ''), NULLIF(environment, ''),
-			data_zstd, NULLIF(user_label, ''), NULLIF(user_ident, ''), NULLIF(organization_id, ''), NULLIF(summary, '')
+			data_zstd, NULLIF(user_label, ''), NULLIF(user_ident, ''), NULLIF(organization_id, ''), NULLIF(summary, ''),
+			trace_id, span_id, NULLIF(fingerprint, '')
 		FROM ` + d.UnnestNumbered("e", "n", 1, "issue_id bigint", "project_id bigint", "event_id uuid", "occurred_at timestamptz",
 			"received_at timestamptz", "release text", "environment text", "data_zstd bytea", "user_label text", "user_ident text",
-			"organization_id text", "summary text") + `
+			"organization_id text", "summary text", "trace_id text", "span_id text", "fingerprint text") + `
 		ORDER BY n
 		ON CONFLICT (project_id, event_id) DO NOTHING`,
-		[]any{issues, projects, ids, occurred, received, releases, envs, data, labels, idents, orgs, summaries}
+		[]any{issues, projects, ids, occurred, received, releases, envs, data, labels, idents, orgs, summaries, traces, spans, fps}
 }

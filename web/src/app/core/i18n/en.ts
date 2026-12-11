@@ -839,7 +839,7 @@ export const en: Record<Key, string> = {
   'consent.scope.read': 'Read',
   'consent.scope.readHint': 'Errors, events, releases, monitors and their history.',
   'consent.scope.write': 'Write',
-  'consent.scope.writeHint': 'Comment on, assign and change the status of errors.',
+  'consent.scope.writeHint': 'Comment on, assign, change the status of and merge errors.',
   'consent.note':
     'What it does will show in the history as “{login} via {client}”. You can remove its access at any time in Connected apps.',
   'consent.allow': 'Grant access',
@@ -886,7 +886,7 @@ export const en: Record<Key, string> = {
   'role.member': 'Member',
   'people.title': 'People',
   'people.lede':
-    'Everyone who has signed in. Members see, comment, assign and change statuses; admins also manage projects, filters, alert rules, digests, monitors, integrations, people and tokens.',
+    'Everyone who has signed in. Members see, comment, assign, change statuses and merge and split errors; admins also manage projects, filters, alert rules, digests, monitors, integrations, people and tokens.',
   'people.loading': 'Loading people',
   'people.error': 'Couldn’t load the people.',
   'people.empty': 'Nobody has signed in yet.',
@@ -922,7 +922,7 @@ export const en: Record<Key, string> = {
   'tokens.scope.readHint': 'Errors, events, releases, monitors and their history.',
   'tokens.scope.write': 'Write',
   'tokens.scope.writeHint':
-    'Also comment on, assign and change the status of errors, and record releases and deploys.',
+    'Also comment on, assign, change the status of, merge and split errors, and record releases and deploys.',
   'tokens.scope.admin': 'Admin',
   'tokens.scope.adminHint':
     'Everything an admin can do: projects, filters, alert rules, digests, monitors, people and tokens.',
@@ -966,4 +966,65 @@ export const en: Record<Key, string> = {
   'consent.projects.some': 'Only these',
   'consent.projects.none': 'Choose at least one project.',
   'apps.allProjects': 'All projects',
+
+  // Issues relacionados por traza y span, fusionar y separar.
+  'related.title': 'Seen together with',
+  'related.hint':
+    'Errors with events in the same trace and span as this one: often the same failure in another layer.',
+  'related.empty': 'No other error has shown up in the same trace and span.',
+  'related.pending': 'Older events are still being indexed; more may show up.',
+  'related.loading': 'Loading related errors',
+  'related.error': 'Couldn’t load the related errors.',
+  'related.together.one': 'Together in {n} span',
+  'related.together.other': 'Together in {n} spans',
+  'related.last': 'last {ago}',
+  'related.merge': 'Merge here',
+  'related.mergeLabel': 'Merge #{id} into this error',
+  'related.merged': 'Merged into this error',
+  'related.wasIssue': 'Was #{id}',
+  'related.events.one': '{n} event',
+  'related.events.other': '{n} events',
+  'related.split': 'Split',
+  'related.splitLabel': 'Split #{id} off into its own error',
+  'merge.title': 'Merge #{id} into this error?',
+  'merge.text':
+    'Its events, counts, tags, users, comments, links and pending alerts move here, and so do its future events. #{id} disappears; if you split it off later, it gets back its status, its assignee and the history of both, but its comments and links stay here and its alert rule counters start over.',
+  'merge.statuses':
+    'Their statuses, or the releases they were resolved in, differ, so the error that stays will be open.',
+  'merge.confirm': 'Merge',
+  'merge.busy': 'Merging…',
+  'merge.cancel': 'Cancel',
+  'merge.done': 'Merged into #{id}',
+  'split.title': 'Split #{id} off?',
+  'split.text':
+    'Its fingerprint, its stored events, its status, its assignee and its history go back to an error of their own, and its future events go there too. Its comments and links stay here.',
+  'split.confirm': 'Split',
+  'split.busy': 'Splitting…',
+  'split.done': 'Split off into #{id}',
+  'list.select': 'Select {title}',
+  'list.selected.one': '{n} selected',
+  'list.selected.other': '{n} selected',
+  'list.merge': 'Merge…',
+  'list.mergeHint': 'Merge the selected errors into one',
+  'list.split': 'Split merged',
+  'list.splitHint':
+    'Split the fingerprints merged into the selected errors off into errors of their own',
+  'list.clearSelection': 'Clear selection',
+  'list.mergeTitle': 'Merge {n} errors',
+  'list.mergeText':
+    'Choose the error that stays. The others’ events, counts, tags, users, comments, links and pending alerts move to it, and so do their future events. If you split them off later, they get back their status, their assignee and the history of both, but their comments and links stay with it and their alert rule counters start over.',
+  'list.splitTitle.one': 'Split what was merged into {n} error?',
+  'list.splitTitle.other': 'Split what was merged into {n} errors?',
+  'list.splitText':
+    'Each fingerprint merged into them goes back to an error of its own, with its stored events, status, assignee and history, and its future events go there too. Comments and links stay where they are.',
+  'list.mergeInto': 'Merge into #{id}',
+  'list.mergeProjects': 'Only errors from the same project can be merged.',
+  'list.mergedInto': 'Merged into #{id}',
+  'list.splitDone.one': '{n} fingerprint split off',
+  'list.splitDone.other': '{n} fingerprints split off',
+  'list.splitNone': 'None of these errors has merged fingerprints.',
+  'history.merged': 'merged in',
+  'history.unmerged': 'split apart this error and',
+  'history.mergedStatus': 'and its status went',
+  'history.source.cli': 'from the command line',
 };

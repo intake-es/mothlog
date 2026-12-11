@@ -87,6 +87,7 @@ func (s *Store) convertBatch(ctx context.Context, after int64, o ConvertOptions)
 			ids                         []int64
 			blobs                       [][]byte
 			labels, idents, orgs, lines []string
+			traces, spans               []string
 			size                        int
 		)
 		for rows.Next() {
@@ -103,6 +104,7 @@ func (s *Store) convertBatch(ctx context.Context, after int64, o ConvertOptions)
 			ids, blobs = append(ids, id), append(blobs, enc.Data)
 			labels, idents = append(labels, enc.UserLabel), append(idents, enc.UserIdent)
 			orgs, lines = append(orgs, enc.OrganizationID), append(lines, enc.Summary)
+			traces, spans = append(traces, enc.TraceID), append(spans, enc.SpanID)
 			last = id
 			// Las filas que quedan del lote siguen bloqueadas hasta el commit y
 			// las coge el lote siguiente.
@@ -119,9 +121,11 @@ func (s *Store) convertBatch(ctx context.Context, after int64, o ConvertOptions)
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE events e SET data_zstd = v.data, user_label = NULLIF(v.label, ''), user_ident = NULLIF(v.ident, ''),
-				organization_id = NULLIF(v.org, ''), summary = NULLIF(v.summary, ''), data = NULL
-			FROM `+tx.Dialect().Unnest("v", 1, "id bigint", "data bytea", "label text", "ident text", "org text", "summary text")+`
-			WHERE e.id = v.id`, ids, blobs, labels, idents, orgs, lines)
+				organization_id = NULLIF(v.org, ''), summary = NULLIF(v.summary, ''), data = NULL,
+				trace_id = v.trace, span_id = v.span
+			FROM `+tx.Dialect().Unnest("v", 1, "id bigint", "data bytea", "label text", "ident text", "org text", "summary text",
+			"trace text", "span text")+`
+			WHERE e.id = v.id`, ids, blobs, labels, idents, orgs, lines, traces, spans)
 		n = len(ids)
 		return err
 	})

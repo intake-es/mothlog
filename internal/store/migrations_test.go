@@ -5,15 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/intake-es/mothlog/internal/db"
+	"github.com/intake-es/mothlog/internal/event"
 	"github.com/pressly/goose/v3"
 
 	"github.com/intake-es/mothlog/migrations"
@@ -860,6 +865,10 @@ func TestMigrationCompressedEvents(t *testing.T) {
 	if _, err := p.ApplyVersion(ctx, 22, true); err != nil {
 		t.Fatal(err)
 	}
+	// La conversión de hoy guarda también la traza, de la 00030.
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := s.ConvertLegacyEvents(ctx, DefaultConvertOptions(nil)); err != nil || n != 1 {
 		t.Fatalf("convertidos %d, %v", n, err)
 	}
@@ -871,6 +880,79 @@ func TestMigrationCompressedEvents(t *testing.T) {
 }
 
 func storeOn(pool *pgxpool.Pool) *Store { return &Store{pool: db.NewPostgres(pool)} }
+
+// Los eventos de antes de la 00030, comprimidos o aún en jsonb, se quedan sin
+// traza hasta que FillEventTraces los rellena.
+func TestMigrationEventTraces(t *testing.T) {
+	ctx := context.Background()
+	u := testSchemaURL(t, migrationsOnlyPostgres)
+	pool, err := pgxpool.New(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS,
+		goose.WithSlog(slog.New(slog.NewTextHandler(io.Discard, nil))), goose.WithAllowOutofOrder(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 29); err != nil {
+		t.Fatal(err)
+	}
+	var project, issue int64
+	if err := pool.QueryRow(ctx, `INSERT INTO projects (name, public_key) VALUES ('api', 'clave-api') RETURNING id`).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, fingerprint, title, first_seen, last_seen, event_count)
+		VALUES ($1, 'fp', 'KeyError', now(), now(), 2) RETURNING id`, project).Scan(&issue); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := EncodeEvent(&event.Event{Level: "error", Contexts: []byte(`{"trace":{"trace_id":"AA11","span_id":"bb22","op":"queue.task"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO events (issue_id, project_id, event_id, occurred_at, data_zstd)
+		VALUES ($1, $2, gen_random_uuid(), now(), $3)`, issue, project, enc.Data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO events (issue_id, project_id, event_id, occurred_at, data)
+		VALUES ($1, $2, gen_random_uuid(), now(), '{"level": "error", "contexts": {"trace": {"trace_id": "cc33", "span_id": 7}}}')`,
+		issue, project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := storeOn(pool)
+	if r, err := s.RelatedIssues(ctx, issue); err != nil || !r.Pending {
+		t.Fatalf("antes de rellenar: %+v, %v", r, err)
+	}
+	if n, err := s.FillEventTraces(ctx, DefaultFillTraceOptions(nil)); err != nil || n != 2 {
+		t.Fatalf("rellenados %d, %v", n, err)
+	}
+	rows, err := pool.Query(ctx, `SELECT trace_id || '/' || span_id FROM events ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"aa11/bb22", "cc33/"}; !slices.Equal(got, want) {
+		t.Errorf("trazas %q, quiero %q", got, want)
+	}
+	// Los índices van en la 00031, creados sin bloquear events.
+	var valid int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
+		WHERE c.relname IN ('events_trace_span_idx', 'events_issue_fingerprint_idx') AND x.indisvalid`).Scan(&valid); err != nil || valid != 2 {
+		t.Fatalf("índices válidos %d, %v", valid, err)
+	}
+	if _, err := p.DownTo(ctx, 29); err != nil {
+		t.Fatalf("bajar la 00031 y la 00030: %v", err)
+	}
+}
 
 func TestMigrationDefaultAlerts(t *testing.T) {
 	ctx := context.Background()
@@ -923,6 +1005,115 @@ func TestMigrationDefaultAlerts(t *testing.T) {
 		t.Fatalf("bajar: %v", err)
 	}
 	if _, err := p.ApplyVersion(ctx, 25, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Un índice nuevo sobre events se crea con CONCURRENTLY, fuera de una
+// transacción: sin él, Postgres bloquea las escrituras en events mientras lo
+// construye, y en una instalación grande eso para la ingesta.
+func TestMigrationEventIndexesAreConcurrent(t *testing.T) {
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := regexp.MustCompile(`(?is)CREATE\s+(UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?[^;]*?\sON\s+events\b`)
+	for _, name := range names {
+		if name < "00030" {
+			continue
+		}
+		b, err := fs.ReadFile(migrations.FS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range index.FindAllStringSubmatch(string(b), -1) {
+			if m[2] == "" {
+				t.Errorf("%s crea un índice sobre events sin CONCURRENTLY: %s", name, m[0])
+			}
+		}
+		if len(index.FindAllString(string(b), -1)) > 0 && !strings.Contains(string(b), "-- +goose NO TRANSACTION") {
+			t.Errorf("%s crea índices sobre events dentro de una transacción", name)
+		}
+	}
+}
+
+// Mientras se construyen los índices de las trazas, la ingesta sigue
+// escribiendo en events.
+func TestMigrationTraceIndexesDontBlockWrites(t *testing.T) {
+	ctx := context.Background()
+	u := testSchemaURL(t, migrationsOnlyPostgres)
+	pool, err := pgxpool.New(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS,
+		goose.WithSlog(slog.New(slog.NewTextHandler(io.Discard, nil))), goose.WithAllowOutofOrder(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 30); err != nil {
+		t.Fatal(err)
+	}
+	var project, issue int64
+	if err := pool.QueryRow(ctx, `INSERT INTO projects (name, public_key) VALUES ('api', 'clave-api') RETURNING id`).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO issues (project_id, fingerprint, title, first_seen, last_seen, event_count)
+		VALUES ($1, 'fp', 'KeyError', now(), now(), 2) RETURNING id`, project).Scan(&issue); err != nil {
+		t.Fatal(err)
+	}
+	insert := `INSERT INTO events (issue_id, project_id, event_id, occurred_at, data) VALUES ($1, $2, gen_random_uuid(), now(), '{}')`
+	// Una escritura a medias hace que la creación de los índices tenga que esperar.
+	slow, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = slow.Rollback(ctx) }()
+	if _, err := slow.Exec(ctx, insert, issue, project); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Up(ctx)
+		done <- err
+	}()
+	waiting := false
+	for i := 0; i < 100 && !waiting; i++ {
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query ILIKE '%INDEX%events%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if !waiting {
+			select {
+			case err := <-done:
+				t.Fatalf("las migraciones acabaron sin esperar: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	if !waiting {
+		t.Fatal("la creación de los índices no llegó a esperar")
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `SET lock_timeout = '2s'`); err != nil {
+		t.Fatal(err)
+	}
+	_, werr := conn.Exec(ctx, insert, issue, project)
+	_, _ = conn.Exec(ctx, `RESET lock_timeout`)
+	conn.Release()
+	if werr != nil {
+		t.Errorf("la ingesta se bloquea mientras se crean los índices: %v", werr)
+	}
+	if err := slow.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 }

@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, type Subscription } from 'rxjs';
 import {
   Api,
@@ -34,6 +34,7 @@ import { Breadcrumbs } from './breadcrumbs';
 import { History } from './history';
 import { IssueLinks } from './issue-links';
 import { LinearCreate } from './linear-create';
+import { RelatedIssues } from './related-issues';
 import { Stacktrace } from './stacktrace';
 import { TagsPanel } from './tags-panel';
 
@@ -74,6 +75,7 @@ const STATUS_TOAST: Record<IssueStatus, Key> = {
     AssigneePicker,
     IssueLinks,
     LinearCreate,
+    RelatedIssues,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'menuOpen.set(false)' },
@@ -84,6 +86,7 @@ export class IssueDetailPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   private readonly pageTitle = inject(PageTitle);
   protected readonly t = inject(I18n).t;
 
@@ -281,15 +284,18 @@ export class IssueDetailPage {
     });
   }
 
-  private load(id: number, env: string): void {
+  /** quiet vuelve a pedirlo sin el esqueleto, como tras fusionar o separar. */
+  private load(id: number, env: string, quiet = false): void {
     for (const s of this.subs) {
       s.unsubscribe();
     }
-    this.loading.set(true);
+    if (!quiet) {
+      this.loading.set(true);
+      this.issueTags.set(null);
+    }
     this.failure.set(null);
     this.notFound.set(false);
     this.index.set(0);
-    this.issueTags.set(null);
     if (!Number.isInteger(id) || id <= 0) {
       this.notFound.set(true);
       this.loading.set(false);
@@ -301,6 +307,10 @@ export class IssueDetailPage {
           this.detail.set(d);
           this.event.set(d.latest_event);
           this.loading.set(false);
+          // El id de un error fusionado en otro da el que quedó: la dirección pasa a ser la suya.
+          if (d.id !== id) {
+            void this.router.navigate(['/issues', d.id], { replaceUrl: true });
+          }
         },
         error: (err) => {
           if (err?.status === 404) {
@@ -327,6 +337,12 @@ export class IssueDetailPage {
 
   protected retry(): void {
     this.load(Number(this.id()), environment());
+  }
+
+  /** Tras fusionar otro aquí o separar una huella cambian los recuentos, los eventos y el historial. */
+  protected onMerged(): void {
+    this.load(Number(this.id()), environment(), true);
+    this.historyVersion.update((v) => v + 1);
   }
 
   /** Anterior es el evento más viejo; siguiente, el más nuevo. */
