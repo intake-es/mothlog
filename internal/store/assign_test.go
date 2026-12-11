@@ -98,8 +98,8 @@ func TestPeopleAndAssign(t *testing.T) {
 		}
 	}
 	// Un nombre que es de una persona y de un token necesita el tipo. Ya no se
-	// crea un token así, pero puede venir de antes, o de alguien que entra
-	// después con el login de un token: se guarda tal cual.
+	// crea un token así ni entra nadie con el nombre de un token, pero puede
+	// venir de antes: se guarda tal cual.
 	if _, _, err := s.CreateToken(ctx, "ana"); !errors.Is(err, ErrNameTaken) {
 		t.Errorf("token con el login de ana: %v", err)
 	}

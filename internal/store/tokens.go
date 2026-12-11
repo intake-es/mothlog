@@ -89,22 +89,6 @@ func (s *Store) NewToken(ctx context.Context, in TokenInput) (Token, string, err
 	if err != nil {
 		return Token{}, "", err
 	}
-	// Asignar, assigned: y borrar comentarios distinguen a personas y tokens
-	// por su nombre: uno nuevo no puede llamarse como una persona ni como
-	// otro token, ni siquiera revocado, que seguiría siendo autor de lo suyo.
-	var clash string
-	err = s.pool.QueryRow(ctx, `
-		SELECT 'token' FROM api_tokens WHERE lower(name) = lower($1)
-		UNION ALL SELECT 'person' FROM people WHERE lower(login) = lower($1)
-		LIMIT 1`, name).Scan(&clash)
-	switch {
-	case err == nil && clash == "token":
-		return Token{}, "", fmt.Errorf("%w: a token has or had it", ErrNameTaken)
-	case err == nil:
-		return Token{}, "", fmt.Errorf("%w: it is a person's login", ErrNameTaken)
-	case !errors.Is(err, db.ErrNoRows):
-		return Token{}, "", fmt.Errorf("create token: %w", err)
-	}
 	var owner *string
 	if in.CreatedBy != "" {
 		owner = &in.CreatedBy
@@ -120,10 +104,29 @@ func (s *Store) NewToken(ctx context.Context, in TokenInput) (Token, string, err
 	}
 	secret := TokenPrefix + base64.RawURLEncoding.EncodeToString(b)
 	t := Token{Name: name, Scope: in.Scope, Projects: projects, ExpiresAt: expires, CreatedBy: owner}
-	err = s.pool.QueryRow(ctx, `
-		INSERT INTO api_tokens (name, token_sha256, scope, projects, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
-		name, hashToken(secret), in.Scope, joinProjects(projects), expires, owner).Scan(&t.ID, &t.CreatedAt)
+	err = db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
+		// Asignar, assigned: y borrar comentarios distinguen a personas y
+		// tokens por su nombre: uno nuevo no puede llamarse como una persona
+		// ni como otro token, ni siquiera revocado, que seguiría siendo autor
+		// de lo suyo. Se comprueba y se guarda con el bloqueo puesto, para que
+		// dos que se crean a la vez con nombres que solo cambian en
+		// mayúsculas no pasen los dos; en SQLite la transacción ya va de una
+		// en una.
+		if _, err := tx.Exec(ctx, db.ByEngine(tx.Dialect(),
+			`SELECT pg_advisory_xact_lock(hashtext('api_tokens.name'))`, `SELECT 1`)); err != nil {
+			return err
+		}
+		if err := tokenNameFree(ctx, tx, name); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
+			INSERT INTO api_tokens (name, token_sha256, scope, projects, expires_at, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
+			name, hashToken(secret), in.Scope, joinProjects(projects), expires, owner).Scan(&t.ID, &t.CreatedAt)
+	})
+	if errors.Is(err, ErrNameTaken) {
+		return Token{}, "", err
+	}
 	if db.IsUniqueViolation(err) {
 		return Token{}, "", ErrNameTaken
 	}
@@ -134,6 +137,25 @@ func (s *Store) NewToken(ctx context.Context, in TokenInput) (Token, string, err
 		return Token{}, "", fmt.Errorf("create token: %w", err)
 	}
 	return t, secret, nil
+}
+
+// tokenNameFree es ErrNameTaken si name, sin mirar mayúsculas, es o fue el
+// de un token, o es el login de una persona.
+func tokenNameFree(ctx context.Context, q Querier, name string) error {
+	var clash string
+	err := q.QueryRow(ctx, `
+		SELECT 'token' FROM api_tokens WHERE lower(name) = lower($1)
+		UNION ALL SELECT 'person' FROM people WHERE lower(login) = lower($1)
+		LIMIT 1`, name).Scan(&clash)
+	switch {
+	case errors.Is(err, db.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	case clash == "token":
+		return fmt.Errorf("%w: a token has or had it", ErrNameTaken)
+	}
+	return fmt.Errorf("%w: it is a person's login", ErrNameTaken)
 }
 
 const tokenColumns = `id, name, created_at, last_used_at, revoked_at, scope, projects, expires_at, created_by`

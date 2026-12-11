@@ -196,6 +196,72 @@ func TestTokenNameTaken(t *testing.T) {
 	}
 }
 
+// Dos tokens creados a la vez con nombres que solo cambian en mayúsculas:
+// uno tiene que quedarse sin el nombre.
+func TestTokenNameTakenConcurrent(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	for i := range 50 {
+		names := []string{"deploy-" + strconv.Itoa(i), "Deploy-" + strconv.Itoa(i)}
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		for _, name := range names {
+			go func() {
+				<-start
+				_, _, err := s.NewToken(ctx, TokenInput{Name: name, Scope: ScopeRead})
+				errs <- err
+			}()
+		}
+		close(start)
+		var ok, taken int
+		for range 2 {
+			switch err := <-errs; {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrNameTaken):
+				taken++
+			default:
+				t.Fatalf("intento %d: %v", i, err)
+			}
+		}
+		if ok != 1 || taken != 1 {
+			t.Fatalf("intento %d: %d creados y %d con el nombre ocupado", i, ok, taken)
+		}
+	}
+}
+
+// Quien entra con el login de un token, sin mirar mayúsculas, queda como
+// login~2, igual que si fuera el de otra persona: asignar a ese nombre sigue
+// siendo al token, sin tener que decir el tipo.
+func TestSignInWithATokenName(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, _, err := s.NewToken(ctx, TokenInput{Name: "ci", Scope: ScopeWrite}); err != nil {
+		t.Fatal(err)
+	}
+	login, err := s.SaveIdentity(ctx, Person{Login: "CI", Provider: LoginGitHub, Subject: "7"})
+	if err != nil || login != "CI~2" {
+		t.Fatalf("login = %q, %v", login, err)
+	}
+	// Volver a entrar es la misma persona, con el mismo login.
+	if again, err := s.SaveIdentity(ctx, Person{Login: "CI", Provider: LoginGitHub, Subject: "7"}); err != nil || again != login {
+		t.Errorf("al volver = %q, %v", again, err)
+	}
+	p, err := s.CreateProject(ctx, "web", randomHex(t, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var issue int64
+	if err := s.pool.QueryRow(ctx, `INSERT INTO issues (project_id, fingerprint, title, first_seen, last_seen, event_count)
+		VALUES ($1, 'fp', 'TypeError', now(), now(), 1) RETURNING id`, p.ID).Scan(&issue); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.AssignIssue(ctx, issue, &Actor{Name: "ci"}, AssignChange{Source: SourceAPI})
+	if err != nil || got.Assignee == nil || got.Assignee.Kind != ActorToken {
+		t.Errorf("asignar a ci = %+v, %v", got.Assignee, err)
+	}
+}
+
 func TestTokenScopeProjectsAndExpiry(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

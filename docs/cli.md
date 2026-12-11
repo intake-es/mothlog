@@ -58,7 +58,7 @@ mothlog tokens revoke claude   # revokes the active token with that name
 
 People create their own in the UI, in **Settings → API tokens**, where the expiry proposes 90 days.
 
-A token's name can't be a person's login or the name of another token, even a revoked one: assigning issues and authoring comments tell them apart by name. To replace a token, give the new one another name.
+A token's name can't be a person's login or the name of another token, even a revoked one: assigning issues and authoring comments tell them apart by name. To replace a token, give the new one another name. The other way round, someone who signs in with a token's name as their login is saved as `<login>~2`, as when two people share a login, so assigning to that name still means the token.
 
 Tokens created here have no owner unless `--owner` is given. Like tokens from before roles existed, they aren't capped by anyone's role and aren't revoked with anyone, so they can't create tokens through the API: that needs a session or a token with an owner.
 

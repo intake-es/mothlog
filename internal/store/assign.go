@@ -147,8 +147,12 @@ func (s *Store) SaveIdentity(ctx context.Context, p Person) (string, error) {
 		if n > 1 {
 			candidate = fmt.Sprintf("%s~%d", p.Login, n)
 		}
+		// Un login que es el nombre de un token, sin mirar mayúsculas, también
+		// está ocupado: asignar a ese nombre seguiría siendo al token.
 		err = s.pool.QueryRow(ctx, `
-			INSERT INTO people (login, name, avatar_url, provider, subject) VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO people (login, name, avatar_url, provider, subject)
+			SELECT $1, $2, $3, $4, $5
+			WHERE NOT EXISTS (SELECT 1 FROM api_tokens WHERE lower(name) = lower($1))
 			ON CONFLICT DO NOTHING RETURNING login`,
 			candidate, p.Name, p.AvatarURL, p.Provider, p.Subject).Scan(&login)
 		if err == nil {
