@@ -988,14 +988,15 @@ export const en: Record<Key, string> = {
   'related.splitLabel': 'Split #{id} off into its own error',
   'merge.title': 'Merge #{id} into this error?',
   'merge.text':
-    'Its events, counts, tags, users, comments and links move here, and so do its future events. #{id} disappears; you can split it off again later.',
+    'Its events, counts, tags, users, comments, links and pending alerts move here, and so do its future events. #{id} disappears; if you split it off later, it gets its status, assignee and history back. Alert rule counters start over.',
+  'merge.statuses': 'Their statuses differ, so the error that stays will be open.',
   'merge.confirm': 'Merge',
   'merge.busy': 'Merging…',
   'merge.cancel': 'Cancel',
   'merge.done': 'Merged into #{id}',
   'split.title': 'Split #{id} off?',
   'split.text':
-    'Its fingerprint and its stored events go back to an error of their own, and its future events go there too. Its links stay here.',
+    'Its fingerprint, its stored events, its status, its assignee and its history go back to an error of their own, and its future events go there too. Its links stay here.',
   'split.confirm': 'Split',
   'split.busy': 'Splitting…',
   'split.done': 'Split off into #{id}',
@@ -1010,7 +1011,11 @@ export const en: Record<Key, string> = {
   'list.clearSelection': 'Clear selection',
   'list.mergeTitle': 'Merge {n} errors',
   'list.mergeText':
-    'Choose the error that stays. The others’ events, counts, tags, users, comments and links move to it, and so do their future events.',
+    'Choose the error that stays. The others’ events, counts, tags, users, comments, links and pending alerts move to it, and so do their future events. If you split them off later, they get their status, assignee and history back.',
+  'list.splitTitle.one': 'Split what was merged into {n} error?',
+  'list.splitTitle.other': 'Split what was merged into {n} errors?',
+  'list.splitText':
+    'Each fingerprint merged into them goes back to an error of its own, with its stored events, status, assignee and history, and its future events go there too. Links stay where they are.',
   'list.mergeInto': 'Merge into #{id}',
   'list.mergeProjects': 'Only errors from the same project can be merged.',
   'list.mergedInto': 'Merged into #{id}',
@@ -1019,5 +1024,6 @@ export const en: Record<Key, string> = {
   'list.splitNone': 'None of these errors has merged fingerprints.',
   'history.merged': 'merged in',
   'history.unmerged': 'split apart this error and',
+  'history.mergedStatus': 'and its status went',
   'history.source.cli': 'from the command line',
 };

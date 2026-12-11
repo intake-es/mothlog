@@ -200,7 +200,7 @@
 
         <section class="block">
           <h3 class="block__title block__title--gap">{{ t('related.title') }}</h3>
-          <app-related-issues [issueId]="d.id" [version]="historyVersion()" (changed)="onMerged()" (notice)="notify($event)" />
+          <app-related-issues [issueId]="d.id" [status]="d.status" [version]="historyVersion()" (changed)="onMerged()" (notice)="notify($event)" />
         </section>
 
         <section class="block">

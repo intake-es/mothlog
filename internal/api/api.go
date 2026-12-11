@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/intake-es/mothlog/internal/lang"
@@ -75,6 +76,9 @@ func register(mux *http.ServeMux, st *store.Store, opts Options) (*handlers, err
 	route := func(pattern string, f http.HandlerFunc) {
 		need := routeScope(pattern)
 		h.routes = append(h.routes, routeInfo{Pattern: pattern, Scope: need})
+		if strings.Contains(pattern, " /api/0/issues/{id}/") {
+			f = h.followMerged(f)
+		}
 		mux.Handle(pattern, auth(h.guard(need, f)))
 	}
 
@@ -372,6 +376,20 @@ func (h *handlers) event(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, e)
+}
+
+// followMerged lleva las rutas de un issue que se fusionó en otro al issue
+// que quedó, para que sus enlaces de antes (avisos, PRs, el panel) sigan
+// valiendo. Lo que responde lleva el id del que quedó.
+func (h *handlers) followMerged(f http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil && id > 0 {
+			if to, err := h.st.ResolveIssueID(r.Context(), id); err == nil && to != id {
+				r.SetPathValue("id", strconv.FormatInt(to, 10))
+			}
+		}
+		f(w, r)
+	}
 }
 
 func idParam(w http.ResponseWriter, r *http.Request) (int64, bool) {

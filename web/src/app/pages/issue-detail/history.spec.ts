@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import type { HistoryEntry } from '../../core/api';
 import { lang } from '../../core/i18n';
 import { spanishLeft } from '../../core/i18n.testing';
@@ -63,7 +64,7 @@ describe('History', () => {
   beforeEach(() => {
     lang.set('es');
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -105,6 +106,45 @@ describe('History', () => {
     lang.set('en');
     fixture.detectChanges();
     expect(lines(fixture.nativeElement)[0]).toMatch(/^ana via Editor de prueba changed/);
+  });
+
+  it('una fusión que cambió el estado lo dice', async () => {
+    const merge = (from?: 'resolved', to?: 'open'): HistoryEntry => ({
+      type: 'merge',
+      id: 3,
+      at: minutesAgo(5),
+      author: { name: 'ana', kind: 'user' },
+      fingerprint: 'f9',
+      other_issue_id: 9,
+      other_title: 'TypeError: x',
+      from,
+      to,
+    });
+    const fixture = await render([merge('resolved', 'open')]);
+    const el: HTMLElement = fixture.nativeElement;
+    expect(lines(el)[0]).toMatch(
+      /^ana fusionó aquí #9 TypeError: x y su estado pasó Resuelto → Abierto/,
+    );
+    lang.set('en');
+    fixture.detectChanges();
+    expect(lines(el)[0]).toMatch(
+      /^ana merged in #9 TypeError: x and its status went Resolved → Open/,
+    );
+  });
+
+  it('una fusión sin cambio de estado no enseña estados', async () => {
+    const fixture = await render([
+      {
+        type: 'merge',
+        id: 3,
+        at: minutesAgo(5),
+        author: { name: 'ana', kind: 'user' },
+        fingerprint: 'f9',
+        other_issue_id: 9,
+        other_title: 'TypeError: x',
+      },
+    ]);
+    expect(fixture.nativeElement.querySelector('.item__line .sp-badge')).toBeNull();
   });
 
   it('pinta los comentarios y los cambios de estado, del más viejo al más nuevo', async () => {

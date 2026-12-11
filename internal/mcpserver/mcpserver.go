@@ -506,10 +506,41 @@ func New(st *store.Store, opts Options) *mcp.Server {
 	addMergeTools(s, st, actor, errs)
 	addMonitorTools(s, st, errs)
 	addDigestTool(s, st, opts.BaseURL, errs)
+	s.AddReceivingMiddleware(mergedMiddleware(st))
 	if opts.Scopes != nil {
 		s.AddReceivingMiddleware(scopeMiddleware(opts.Scopes, l))
 	}
 	return s
+}
+
+// mergedMiddleware lleva el issue_id de un issue que se fusionó en otro al
+// issue que quedó, en todas las herramientas.
+func mergedMiddleware(st *store.Store) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			r, ok := req.(*mcp.CallToolRequest)
+			if method != "tools/call" || !ok || r.Params == nil || len(r.Params.Arguments) == 0 {
+				return next(ctx, method, req)
+			}
+			var args map[string]json.RawMessage
+			if json.Unmarshal(r.Params.Arguments, &args) != nil {
+				return next(ctx, method, req)
+			}
+			var id int64
+			if json.Unmarshal(args["issue_id"], &id) != nil || id <= 0 {
+				return next(ctx, method, req)
+			}
+			to, err := st.ResolveIssueID(ctx, id)
+			if err != nil || to == id {
+				return next(ctx, method, req)
+			}
+			args["issue_id"] = json.RawMessage(strconv.FormatInt(to, 10))
+			if b, err := json.Marshal(args); err == nil {
+				r.Params.Arguments = b
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // scopeMiddleware deja ver y usar solo las herramientas que permiten los

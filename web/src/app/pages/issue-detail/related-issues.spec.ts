@@ -40,6 +40,7 @@ const merged = (): MergedFingerprint => ({
   first_seen: minutesAgo(900),
   last_seen: minutesAgo(30),
   merged_at: minutesAgo(20),
+  status: 'open',
 });
 
 describe('RelatedIssues', () => {
@@ -121,6 +122,35 @@ describe('RelatedIssues', () => {
     expect(el.querySelector('app-confirm-dialog')).toBeNull();
     expect(events.changed).toBe(1);
     expect(events.notice).toEqual(['Fusionado en el #5']);
+  });
+
+  it('si los estados no coinciden, el diálogo de fusionar dice que quedará abierto', async () => {
+    const { fixture, el } = await render([related({ status: 'silenced' })]);
+    fixture.componentRef.setInput('status', 'resolved');
+    fixture.detectChanges();
+    button(el, 'Fusionar aquí').click();
+    fixture.detectChanges();
+    const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
+    expect(dialog.textContent).toContain('recupera su estado, su asignación y su historial');
+    expect(dialog.textContent).toContain(
+      'Sus estados no coinciden: el error que quede pasará a abierto.',
+    );
+  });
+
+  it('con el mismo estado no avisa de nada', async () => {
+    const { fixture, el } = await render([related({ status: 'resolved' })]);
+    fixture.componentRef.setInput('status', 'resolved');
+    fixture.detectChanges();
+    button(el, 'Fusionar aquí').click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-confirm-dialog')?.textContent).not.toContain(
+      'Sus estados no coinciden',
+    );
+  });
+
+  it('cada huella fusionada enseña el estado con el que volverá al separarla', async () => {
+    const { el } = await render([], [{ ...merged(), status: 'resolved' }]);
+    expect(el.querySelector('.rel__item .sp-badge')?.textContent?.trim()).toBe('Resuelto');
   });
 
   it('separa una huella fusionada', async () => {

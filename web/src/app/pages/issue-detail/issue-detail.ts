@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, type Subscription } from 'rxjs';
 import {
   Api,
@@ -86,6 +86,7 @@ export class IssueDetailPage {
   readonly id = input.required<string>();
 
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   private readonly pageTitle = inject(PageTitle);
   protected readonly t = inject(I18n).t;
 
@@ -306,6 +307,10 @@ export class IssueDetailPage {
           this.detail.set(d);
           this.event.set(d.latest_event);
           this.loading.set(false);
+          // El id de un error fusionado en otro da el que quedó: la dirección pasa a ser la suya.
+          if (d.id !== id) {
+            void this.router.navigate(['/issues', d.id], { replaceUrl: true });
+          }
         },
         error: (err) => {
           if (err?.status === 404) {

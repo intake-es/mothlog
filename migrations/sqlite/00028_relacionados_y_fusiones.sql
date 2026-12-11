@@ -3,9 +3,9 @@
 ALTER TABLE events ADD COLUMN trace_id TEXT;
 ALTER TABLE events ADD COLUMN span_id TEXT;
 ALTER TABLE events ADD COLUMN fingerprint TEXT;
-
-CREATE INDEX events_trace_span_idx ON events (project_id, trace_id, span_id) WHERE span_id <> '';
-CREATE INDEX events_issue_fingerprint_idx ON events (issue_id, fingerprint) WHERE fingerprint IS NOT NULL;
+ALTER TABLE issues ADD COLUMN own_first_seen INTEGER;
+ALTER TABLE issue_status_changes ADD COLUMN merged_fingerprint TEXT;
+ALTER TABLE issue_assignment_changes ADD COLUMN merged_fingerprint TEXT;
 
 CREATE TABLE issue_fingerprints (
     project_id       INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
@@ -22,9 +22,18 @@ CREATE TABLE issue_fingerprints (
     first_seen       INTEGER NOT NULL,
     last_seen        INTEGER NOT NULL,
     merged_at        INTEGER NOT NULL DEFAULT (now()),
+    status              TEXT NOT NULL DEFAULT 'open',
+    resolved_in_release TEXT,
+    fixed_in_release    TEXT,
+    resolved_at         INTEGER,
+    assignee            TEXT,
+    assignee_kind       TEXT CHECK (assignee_kind IN ('user', 'token')),
+    assignee_token_id   INTEGER,
+    assigned_at         INTEGER,
     PRIMARY KEY (project_id, fingerprint)
 ) STRICT;
 CREATE INDEX issue_fingerprints_issue_idx ON issue_fingerprints (issue_id);
+CREATE UNIQUE INDEX issue_fingerprints_origin_idx ON issue_fingerprints (origin_issue_id);
 
 CREATE TABLE issue_merges (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,6 +46,8 @@ CREATE TABLE issue_merges (
     author_kind    TEXT CHECK (author_kind IN ('user', 'token')),
     author_via     TEXT,
     source         TEXT NOT NULL CHECK (source IN ('ui', 'api', 'mcp', 'cli')),
+    from_status    TEXT,
+    to_status      TEXT,
     created_at     INTEGER NOT NULL DEFAULT (now()),
     CHECK ((author IS NULL) = (author_kind IS NULL))
 ) STRICT;
@@ -45,8 +56,9 @@ CREATE INDEX issue_merges_issue_idx ON issue_merges (issue_id, created_at);
 -- +goose Down
 DROP TABLE issue_merges;
 DROP TABLE issue_fingerprints;
-DROP INDEX events_issue_fingerprint_idx;
-DROP INDEX events_trace_span_idx;
+ALTER TABLE issue_assignment_changes DROP COLUMN merged_fingerprint;
+ALTER TABLE issue_status_changes DROP COLUMN merged_fingerprint;
+ALTER TABLE issues DROP COLUMN own_first_seen;
 ALTER TABLE events DROP COLUMN fingerprint;
 ALTER TABLE events DROP COLUMN span_id;
 ALTER TABLE events DROP COLUMN trace_id;

@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import type { HistoryEntry, IssueDetail, IssueTags, StoredEvent } from '../../core/api';
 import { environment } from '../../core/environment';
 import { I18n, lang } from '../../core/i18n';
@@ -483,6 +483,25 @@ describe('IssueDetailPage', () => {
     expect(el.querySelector('.code__line--error .code__n')?.textContent).toBe('250');
     expect(prev.disabled).toBe(true);
     expect(next.disabled).toBe(false);
+  });
+
+  it('el id de un error fusionado en otro lleva al que quedó, sin dejar atrás la dirección vieja', async () => {
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(IssueDetailPage);
+    fixture.componentRef.setInput('id', '9');
+    fixture.detectChanges();
+    http.expectOne('/api/0/issues/9/').flush(detail());
+    http.expectOne((r) => r.url === '/api/0/issues/9/events/').flush({ data: [] });
+    http.expectOne('/api/0/issues/9/tags/').flush(issueTags());
+    await fixture.whenStable();
+    expect(nav).toHaveBeenCalledWith(['/issues', 5], { replaceUrl: true });
+    expect(fixture.nativeElement.querySelector('.state__title')).toBeNull();
+  });
+
+  it('con su propio id no navega', async () => {
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await render();
+    expect(nav).not.toHaveBeenCalled();
   });
 
   it('un id que no existe dice que no existe', async () => {

@@ -361,7 +361,29 @@ func findIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping) (*loc
 	return nil, nil
 }
 
+// lockIssue bloquea el issue de la huella fp: el issue en que está fusionada
+// o, si no, el suyo. Si se separa o se fusiona en otro mientras espera el
+// bloqueo, la búsqueda ya no vale: se repite, con lo que la separación o la
+// fusión ha dejado.
 func lockIssue(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {
+	for range 3 {
+		li, err := lockIssueOnce(ctx, tx, projectID, fp)
+		if err != nil || li == nil || li.merged == "" {
+			return li, err
+		}
+		var still bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2 AND issue_id = $3)`,
+			projectID, fp, li.id).Scan(&still); err != nil {
+			return nil, fmt.Errorf("check merged fingerprint: %w", err)
+		}
+		if still {
+			return li, nil
+		}
+	}
+	return nil, fmt.Errorf("fingerprint %s keeps moving between issues", fp)
+}
+
+func lockIssueOnce(ctx context.Context, tx db.Tx, projectID int64, fp string) (*lockedIssue, error) {
 	var li lockedIssue
 	var own string
 	err := tx.QueryRow(ctx, `

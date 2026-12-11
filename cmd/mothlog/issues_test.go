@@ -26,7 +26,7 @@ func TestIssuesCommand(t *testing.T) {
 	b := db.AddIssue(t, storetest.Issue{ProjectID: p.ID, Title: "worker: job failed", Count: 1})
 	for _, id := range []int64{a, b} {
 		ev := storetest.Fixture(t, "api-excepcion-1")
-		ev.Contexts = json.RawMessage(`{"trace":{"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"}}`)
+		ev.Contexts = json.RawMessage(`{"trace":{"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","op":"http.server"}}`)
 		db.AddEvent(t, p.ID, id, ev, time.Now().Add(-time.Hour))
 	}
 	sa, sb := strconv.FormatInt(a, 10), strconv.FormatInt(b, 10)

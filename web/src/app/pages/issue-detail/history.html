@@ -41,6 +41,12 @@
                 <span>{{ t(r.entry.type === 'merge' ? 'history.merged' : 'history.unmerged') }} </span>
                 <a class="item__ref" [routerLink]="['/issues', r.entry.other_issue_id]"><span class="tnum">#{{ r.entry.other_issue_id }}</span> {{ r.entry.other_title }}</a>
                 <span> </span>
+                @if (r.entry.type === 'merge' && r.entry.from && r.entry.to) {
+                  <span> {{ t('history.mergedStatus') }} </span>
+                  <span class="sp-badge sp-badge--sm" [class]="statusBadge[r.entry.from]">{{ t(statusLabel[r.entry.from]) }} </span>
+                  <span class="item__arrow" aria-hidden="true">→ </span>
+                  <span class="sp-badge sp-badge--sm" [class]="statusBadge[r.entry.to]">{{ t(statusLabel[r.entry.to]) }} </span>
+                }
               } @else if (r.entry.author; as a) {
                 <strong class="item__who">{{ a.name }} </strong>
                 @if (a.via) {

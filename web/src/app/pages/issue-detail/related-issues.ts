@@ -15,6 +15,7 @@ import { forkJoin, type Subscription } from 'rxjs';
 import {
   Api,
   apiError,
+  type IssueStatus,
   type MergedFingerprint,
   type RelatedIssues as Related,
   type RelatedIssue,
@@ -43,7 +44,9 @@ interface MergedRow {
 }
 
 /** Lo que se va a confirmar: fusionar un relacionado aquí o separar una huella. */
-type Pending = { kind: 'merge'; id: number } | { kind: 'split'; id: number; fingerprint: string };
+type Pending =
+  | { kind: 'merge'; id: number; status: IssueStatus }
+  | { kind: 'split'; id: number; fingerprint: string };
 
 /**
  * «Seen together with»: los errores con eventos en la misma traza y el mismo
@@ -59,6 +62,8 @@ type Pending = { kind: 'merge'; id: number } | { kind: 'split'; id: number; fing
 })
 export class RelatedIssues {
   readonly issueId = input.required<number>();
+  /** El estado de este error: si el del que se fusiona no coincide, queda abierto. */
+  readonly status = input<IssueStatus>('open');
   /** Cambia cuando el detalle cambia, para volver a pedirlos. */
   readonly version = input(0);
   /** Tras fusionar o separar: el detalle y el historial ya no valen. */
@@ -120,7 +125,10 @@ export class RelatedIssues {
     return c.kind === 'merge'
       ? {
           heading: this.t('merge.title', p),
-          text: this.t('merge.text', p),
+          text:
+            c.status === this.status()
+              ? this.t('merge.text', p)
+              : `${this.t('merge.text', p)} ${this.t('merge.statuses')}`,
           confirm: this.t('merge.confirm'),
           busy: this.t('merge.busy'),
         }

@@ -87,7 +87,8 @@ type HistoryEntry struct {
 	// Body y Mine, en los comentarios.
 	Body string `json:"body,omitempty"`
 	Mine bool   `json:"mine,omitempty"`
-	// Source, From, To, Release y Comment, en los cambios de estado.
+	// Source, From, To, Release y Comment, en los cambios de estado. From y
+	// To, también en una fusión que cambió el estado del issue que queda.
 	Source  string   `json:"source,omitempty"`
 	From    string   `json:"from,omitempty"`
 	To      string   `json:"to,omitempty"`
@@ -194,12 +195,13 @@ func (s *Store) History(ctx context.Context, issueID int64, viewer *Actor) ([]Hi
 		SELECT 'status', c.id, c.created_at, c.author, c.author_kind, c.author_via, '', c.source, c.from_status, c.to_status, c.release,
 			m.id, m.author, m.author_kind, m.author_via, m.body, m.created_at
 		FROM issue_status_changes c LEFT JOIN issue_comments m ON m.id = c.comment_id
-		WHERE c.issue_id = $1
+		WHERE c.issue_id = $1 AND c.merged_fingerprint IS NULL
 		UNION ALL
 		SELECT 'comment', m.id, m.created_at, m.author, m.author_kind, m.author_via, m.body, '', '', '', NULL,
 			NULL, NULL, NULL, NULL, NULL, NULL
 		FROM issue_comments m
-		WHERE m.issue_id = $1 AND NOT EXISTS (SELECT 1 FROM issue_status_changes c WHERE c.comment_id = m.id)
+		WHERE m.issue_id = $1 AND NOT EXISTS (SELECT 1 FROM issue_status_changes c
+			WHERE c.comment_id = m.id AND c.issue_id = $1 AND c.merged_fingerprint IS NULL)
 		ORDER BY 3, 1 DESC, 2`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("read history: %w", err)
@@ -396,7 +398,8 @@ func equalPtr(a, b *string) bool {
 // mergeHistory son las fusiones y separaciones del issue.
 func (s *Store) mergeHistory(ctx context.Context, issueID int64) ([]HistoryEntry, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, action, created_at, author, author_kind, author_via, source, fingerprint, other_issue_id, other_title
+		SELECT id, action, created_at, author, author_kind, author_via, source, fingerprint, other_issue_id, other_title,
+			COALESCE(from_status, ''), COALESCE(to_status, '')
 		FROM issue_merges WHERE issue_id = $1 ORDER BY created_at, id`, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("read merge history: %w", err)
@@ -404,7 +407,8 @@ func (s *Store) mergeHistory(ctx context.Context, issueID int64) ([]HistoryEntry
 	out, err := db.CollectRows(rows, func(r db.CollectableRow) (HistoryEntry, error) {
 		var e HistoryEntry
 		var author, kind, authorVia *string
-		err := r.Scan(&e.ID, &e.Type, &e.At, &author, &kind, &authorVia, &e.Source, &e.Fingerprint, &e.OtherIssueID, &e.OtherTitle)
+		err := r.Scan(&e.ID, &e.Type, &e.At, &author, &kind, &authorVia, &e.Source, &e.Fingerprint, &e.OtherIssueID, &e.OtherTitle,
+			&e.From, &e.To)
 		e.Author = actorOf(author, kind, authorVia)
 		return e, err
 	})

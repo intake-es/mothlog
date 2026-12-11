@@ -169,7 +169,7 @@
       <svg appIcon="arrows-merge"></svg>
       {{ t('list.merge') }}
     </button>
-    <button type="button" class="btn" [disabled]="busy()" [attr.title]="t('list.splitHint')" (click)="split()">
+    <button type="button" class="btn" [disabled]="busy()" [attr.title]="t('list.splitHint')" (click)="openSplit()">
       <svg appIcon="arrows-split"></svg>
       {{ t('list.split') }}
     </button>
@@ -198,12 +198,32 @@
           <input type="radio" name="merge-target" [checked]="mergeTarget() === i.id" [disabled]="busy()" (change)="mergeTarget.set(i.id)" />
           <span class="target__body">
             <span class="target__title"><span class="target__id tnum">#{{ i.id }}</span> {{ i.title }}</span>
-            <span class="target__meta tnum">{{ countLabel(i.count) }}</span>
+            <span class="target__meta">
+              <span class="sp-badge sp-badge--sm" [class]="statusBadge[i.status]">{{ t(statusLabel[i.status]) }}</span>
+              <span class="tnum">{{ countLabel(i.count) }}</span>
+            </span>
           </span>
         </label>
       }
     </fieldset>
+    @if (mergeStatusesDiffer()) {
+      <p class="targets__note">{{ t('merge.statuses') }}</p>
+    }
   </app-confirm-dialog>
+}
+
+@if (splitOpen()) {
+  <app-confirm-dialog
+    [heading]="splitTitle()"
+    [text]="t('list.splitText')"
+    [confirmLabel]="t('split.confirm')"
+    [cancelLabel]="t('merge.cancel')"
+    [busyLabel]="t('split.busy')"
+    [busy]="busy()"
+    [error]="actionError()"
+    (confirmed)="split()"
+    (cancelled)="closeSplit()"
+  />
 }
 
 @if (toast()) {

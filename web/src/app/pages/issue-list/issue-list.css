@@ -433,8 +433,19 @@
 }
 
 .target__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
   color: var(--text-muted);
   font-size: 0.75rem;
+}
+
+.targets__note {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
 }
 
 .toast {

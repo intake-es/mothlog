@@ -46,6 +46,9 @@ type MergedFingerprint struct {
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	MergedAt  time.Time `json:"merged_at"`
+	// Status es el estado que tenía el issue absorbido; al separar la huella
+	// vuelve a él (abierto si es resuelto y han llegado eventos después).
+	Status string `json:"status"`
 }
 
 // MergedCount son los eventos que han llegado en un lote con una huella fusionada.
@@ -94,7 +97,7 @@ func (s *Store) MergedFingerprints(ctx context.Context, issueID int64) ([]Merged
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT fingerprint, grouping_version, origin_issue_id, title, culprit, event_count, first_seen, last_seen, merged_at
+		SELECT fingerprint, grouping_version, origin_issue_id, title, culprit, event_count, first_seen, last_seen, merged_at, status
 		FROM issue_fingerprints WHERE issue_id = $1
 		ORDER BY merged_at DESC, origin_issue_id DESC`, issueID)
 	if err != nil {
@@ -102,7 +105,7 @@ func (s *Store) MergedFingerprints(ctx context.Context, issueID int64) ([]Merged
 	}
 	out, err := db.CollectRows(rows, func(r db.CollectableRow) (MergedFingerprint, error) {
 		var f MergedFingerprint
-		err := r.Scan(&f.Fingerprint, &f.GroupingVersion, &f.OriginIssueID, &f.Title, &f.Culprit, &f.Count, &f.FirstSeen, &f.LastSeen, &f.MergedAt)
+		err := r.Scan(&f.Fingerprint, &f.GroupingVersion, &f.OriginIssueID, &f.Title, &f.Culprit, &f.Count, &f.FirstSeen, &f.LastSeen, &f.MergedAt, &f.Status)
 		return f, err
 	})
 	if err != nil {
@@ -112,6 +115,23 @@ func (s *Store) MergedFingerprints(ctx context.Context, issueID int64) ([]Merged
 		out = []MergedFingerprint{}
 	}
 	return out, nil
+}
+
+// ResolveIssueID da el issue al que lleva id: él mismo si existe y, si se
+// fusionó en otro, el issue en que está ahora su huella. ErrNotFound si no
+// es ninguno de los dos.
+func (s *Store) ResolveIssueID(ctx context.Context, id int64) (int64, error) {
+	var to int64
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE((SELECT id FROM issues WHERE id = $1),
+			(SELECT issue_id FROM issue_fingerprints WHERE origin_issue_id = $1), 0)`, id).Scan(&to)
+	if err != nil {
+		return 0, fmt.Errorf("resolve issue: %w", err)
+	}
+	if to == 0 {
+		return 0, ErrNotFound
+	}
+	return to, nil
 }
 
 func validMergeChange(by MergeChange) error {
@@ -135,23 +155,66 @@ type mergeIssue struct {
 	status                     string
 	resolvedIn, fixedIn        *string
 	resolvedAt                 *time.Time
+	assignee, assigneeKind     *string
+	assigneeTokenID            *int64
+	assignedAt                 *time.Time
+	// ownFirstSeen es la primera vez por su propia huella, si se ha fusionado
+	// algo en él.
+	ownFirstSeen *time.Time
 }
 
 const mergeIssueColumns = `id, project_id, fingerprint, grouping_version, title, culprit, type, level, event_count, user_count,
-	first_seen, last_seen, first_release, status, resolved_in_release, fixed_in_release, resolved_at`
+	first_seen, last_seen, first_release, status, resolved_in_release, fixed_in_release, resolved_at,
+	assignee, assignee_kind, assignee_token_id, assigned_at, own_first_seen`
 
 func scanMergeIssue(r db.Row) (mergeIssue, error) {
 	var m mergeIssue
 	err := r.Scan(&m.id, &m.projectID, &m.fingerprint, &m.groupingVersion, &m.title, &m.culprit, &m.typ, &m.level, &m.count, &m.users,
-		&m.firstSeen, &m.lastSeen, &m.firstRelease, &m.status, &m.resolvedIn, &m.fixedIn, &m.resolvedAt)
+		&m.firstSeen, &m.lastSeen, &m.firstRelease, &m.status, &m.resolvedIn, &m.fixedIn, &m.resolvedAt,
+		&m.assignee, &m.assigneeKind, &m.assigneeTokenID, &m.assignedAt, &m.ownFirstSeen)
 	return m, err
 }
 
+// ownFirst es la primera vez que se vio el issue por su propia huella.
+func (m mergeIssue) ownFirst() time.Time {
+	if m.ownFirstSeen != nil {
+		return *m.ownFirstSeen
+	}
+	return m.firstSeen
+}
+
+// mergedStatus es el estado del issue que queda: el suyo si todos tienen el
+// mismo y, si no, abierto. Así fusionar nunca esconde un error que estaba
+// abierto (en uno silenciado o resuelto) ni hace que los eventos de uno
+// silenciado reabran como regresión uno resuelto.
+func mergedStatus(issues []mergeIssue, target mergeIssue) string {
+	for _, m := range issues {
+		if m.status != target.status {
+			return "open"
+		}
+	}
+	return target.status
+}
+
+// statusMove es el cambio de estado que trae una fusión o una separación;
+// vacío si no cambia.
+type statusMove struct{ from, to string }
+
+func (c statusMove) args() (*string, *string) {
+	if c.from == c.to {
+		return nil, nil
+	}
+	return &c.from, &c.to
+}
+
 // MergeIssues fusiona los issues sources en target: sus eventos, recuentos,
-// etiquetas, usuarios, enlaces a Linear y GitHub y comentarios pasan a target,
-// y sus huellas también, así que los eventos que lleguen con ellas irán a
-// target. Los issues absorbidos se borran. Cada uno queda en el historial de
-// target con quién lo fusionó. Devuelve target.
+// etiquetas, usuarios, enlaces a Linear y GitHub, comentarios y avisos
+// pendientes pasan a target, y sus huellas también, así que los eventos que
+// lleguen con ellas irán a target. Su historial de estados y asignaciones, su
+// estado y su asignado se guardan con su huella, sin salir en target, y
+// vuelven al separarla. Los issues absorbidos se borran; su id lleva a target
+// (ResolveIssueID). Si los estados no coinciden, target queda abierto. Cada
+// uno queda en el historial de target con quién lo fusionó. Devuelve target.
 func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, by MergeChange) (Issue, error) {
 	if err := validMergeChange(by); err != nil {
 		return Issue{}, err
@@ -196,19 +259,32 @@ func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, 
 				return fmt.Errorf("%w: only issues of the same project can be merged", ErrInvalid)
 			}
 		}
+		status := mergedStatus(found, t)
+		move := statusMove{t.status, status}
+		own := t.ownFirst()
 		for _, m := range found {
 			if m.id == target {
 				continue
 			}
-			if err := mergeOne(ctx, tx, &t, m, by); err != nil {
+			if err := mergeOne(ctx, tx, &t, m, by, move); err != nil {
 				return err
 			}
+			// El cambio de estado va en la primera entrada del historial.
+			move = statusMove{}
 		}
 		_, err = tx.Exec(ctx, `
-			UPDATE issues SET event_count = $2, user_count = $3, first_seen = $4, last_seen = $5, first_release = $6
-			WHERE id = $1`, t.id, t.count, t.users, t.firstSeen, t.lastSeen, t.firstRelease)
+			UPDATE issues SET event_count = $2, user_count = $3, first_seen = $4, last_seen = $5, first_release = $6,
+				own_first_seen = $7, status = $8,
+				resolved_in_release = CASE WHEN $9 THEN NULL ELSE resolved_in_release END,
+				fixed_in_release = CASE WHEN $9 THEN NULL ELSE fixed_in_release END,
+				resolved_at = CASE WHEN $9 THEN NULL ELSE resolved_at END
+			WHERE id = $1`, t.id, t.count, t.users, t.firstSeen, t.lastSeen, t.firstRelease, own, status, status != t.status)
 		if err != nil {
 			return fmt.Errorf("update merged issue: %w", err)
+		}
+		if status != t.status {
+			// Como una regresión: las issues de Linear y GitHub se reabren.
+			return enqueueSync(ctx, tx, t.id, status, "merge")
 		}
 		return nil
 	})
@@ -219,7 +295,7 @@ func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, 
 }
 
 // mergeOne pasa el issue src a t dentro de tx y suma a t sus recuentos.
-func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by MergeChange) error {
+func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by MergeChange, move statusMove) error {
 	d := tx.Dialect()
 	// Lo que no han traído sus huellas fusionadas es de su propia huella.
 	var ofMerged int64
@@ -240,10 +316,12 @@ func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by M
 	}{
 		{"keep fingerprint", `
 			INSERT INTO issue_fingerprints (project_id, fingerprint, issue_id, grouping_version, origin_issue_id, title, culprit, type,
-				level, first_release, event_count, first_seen, last_seen)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+				level, first_release, event_count, first_seen, last_seen, status, resolved_in_release, fixed_in_release, resolved_at,
+				assignee, assignee_kind, assignee_token_id, assigned_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			[]any{src.projectID, src.fingerprint, t.id, src.groupingVersion, src.id, src.title, src.culprit, src.typ, src.level,
-				src.firstRelease, max(src.count-ofMerged, 0), src.firstSeen, src.lastSeen}},
+				src.firstRelease, max(src.count-ofMerged, 0), src.ownFirst(), src.lastSeen, src.status, src.resolvedIn, src.fixedIn,
+				src.resolvedAt, src.assignee, src.assigneeKind, src.assigneeTokenID, src.assignedAt}},
 		{"move merged fingerprints", `UPDATE issue_fingerprints SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
 		{"move events", `UPDATE events SET issue_id = $2, fingerprint = COALESCE(fingerprint, $3) WHERE issue_id = $1`,
 			[]any{src.id, t.id, src.fingerprint}},
@@ -272,6 +350,12 @@ func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by M
 				WHERE o.issue_id = $2 AND o.provider = issue_links.provider AND o.kind = issue_links.kind
 					AND o.external_id = issue_links.external_id)`, []any{src.id, t.id}},
 		{"move comments", `UPDATE issue_comments SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
+		// Lo de las huellas que ya estaban fusionadas en src sigue con la suya.
+		{"keep status history", `UPDATE issue_status_changes SET issue_id = $2, merged_fingerprint = COALESCE(merged_fingerprint, $3)
+			WHERE issue_id = $1`, []any{src.id, t.id, src.fingerprint}},
+		{"keep assignment history", `UPDATE issue_assignment_changes SET issue_id = $2, merged_fingerprint = COALESCE(merged_fingerprint, $3)
+			WHERE issue_id = $1`, []any{src.id, t.id, src.fingerprint}},
+		{"move pending alerts", `UPDATE alert_outbox SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
 		{"move merge history", `UPDATE issue_merges SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
 		{"move import origin", `UPDATE import_origins SET issue_id = $2 WHERE issue_id = $1`, []any{src.id, t.id}},
 		{"delete merged issue", `DELETE FROM issues WHERE id = $1`, []any{src.id}},
@@ -281,7 +365,7 @@ func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by M
 			return fmt.Errorf("merge issue %d: %s: %w", src.id, st.what, err)
 		}
 	}
-	if err := recordMerge(ctx, tx, t.id, "merge", src.fingerprint, src.id, src.title, by); err != nil {
+	if err := recordMerge(ctx, tx, t.id, "merge", src.fingerprint, src.id, src.title, by, move); err != nil {
 		return err
 	}
 	t.count += src.count
@@ -298,14 +382,18 @@ func mergeOne(ctx context.Context, tx db.Tx, t *mergeIssue, src mergeIssue, by M
 	return nil
 }
 
-func recordMerge(ctx context.Context, q Querier, issueID int64, action, fp string, other int64, otherTitle string, by MergeChange) error {
+func recordMerge(ctx context.Context, q Querier, issueID int64, action, fp string, other int64, otherTitle string, by MergeChange,
+	move statusMove) error {
 	var name, kind *string
 	if by.Actor != nil {
 		name, kind = &by.Actor.Name, &by.Actor.Kind
 	}
+	from, to := move.args()
 	_, err := q.Exec(ctx, `
-		INSERT INTO issue_merges (issue_id, action, fingerprint, other_issue_id, other_title, author, author_kind, author_via, source)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, issueID, action, fp, other, otherTitle, name, kind, via(by.Actor), by.Source)
+		INSERT INTO issue_merges (issue_id, action, fingerprint, other_issue_id, other_title, author, author_kind, author_via, source,
+			from_status, to_status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, issueID, action, fp, other, otherTitle, name, kind, via(by.Actor), by.Source,
+		from, to)
 	if err != nil {
 		return fmt.Errorf("record merge: %w", err)
 	}
@@ -321,10 +409,13 @@ type statCount struct {
 
 // UnmergeIssue separa la huella fp del issue en el que se fusionó y la
 // devuelve a un issue propio, con el id que tenía si está libre, sus eventos
-// guardados y el estado del issue del que sale. Los recuentos por release y
+// guardados, su recuento, su asignado, su historial de estados y
+// asignaciones y el estado que tenía al fusionarse (abierto si estaba
+// resuelto y le han llegado eventos después). Los recuentos por release y
 // entorno, las etiquetas y los usuarios del nuevo salen de sus eventos
-// guardados (tags da las etiquetas como la ingesta) y se restan del otro.
-// Queda en el historial de los dos. Devuelve el issue nuevo.
+// guardados (tags da las etiquetas como la ingesta) y se restan del otro; los
+// de eventos que ya borró la retención se quedan en el otro. Queda en el
+// historial de los dos. Devuelve el issue nuevo.
 func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by MergeChange, tags TagsFunc) (Issue, error) {
 	if err := validMergeChange(by); err != nil {
 		return Issue{}, err
@@ -345,10 +436,12 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		var m mergeIssue
 		var originID int64
 		err = tx.QueryRow(ctx, `
-			SELECT grouping_version, origin_issue_id, title, culprit, type, level, first_release, event_count, first_seen, last_seen
+			SELECT grouping_version, origin_issue_id, title, culprit, type, level, first_release, event_count, first_seen, last_seen,
+				status, resolved_in_release, fixed_in_release, resolved_at, assignee, assignee_kind, assignee_token_id, assigned_at
 			FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2 AND issue_id = $3`+d.ForUpdate(),
 			t.projectID, fp, t.id).Scan(&m.groupingVersion, &originID, &m.title, &m.culprit, &m.typ, &m.level, &m.firstRelease,
-			&m.count, &m.firstSeen, &m.lastSeen)
+			&m.count, &m.firstSeen, &m.lastSeen, &m.status, &m.resolvedIn, &m.fixedIn, &m.resolvedAt,
+			&m.assignee, &m.assigneeKind, &m.assigneeTokenID, &m.assignedAt)
 		if errors.Is(err, db.ErrNoRows) {
 			return fmt.Errorf("%w: fingerprint %q is not merged into issue %d", ErrInvalid, fp, t.id)
 		}
@@ -366,19 +459,26 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 			}
 		}
 		m.count = max(m.count, agg.n)
+		// Resuelto a mano y con eventos después: al no estar fusionado, habría
+		// vuelto a abrirse.
+		if m.status == "resolved" && m.resolvedAt != nil && m.lastSeen.After(*m.resolvedAt) {
+			m.status, m.resolvedIn, m.fixedIn, m.resolvedAt = "open", nil, nil, nil
+		}
 
 		var taken bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issues WHERE id = $1)`, originID).Scan(&taken); err != nil {
 			return fmt.Errorf("find issue id: %w", err)
 		}
 		cols := `project_id, fingerprint, title, culprit, type, level, status, resolved_in_release, fixed_in_release, resolved_at,
-			first_seen, last_seen, event_count, user_count, first_release, grouping_version`
-		vals := `$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16`
-		args := []any{t.projectID, fp, m.title, m.culprit, m.typ, m.level, t.status, t.resolvedIn, t.fixedIn, t.resolvedAt,
-			m.firstSeen, m.lastSeen, m.count, int64(len(agg.users)), m.firstRelease, m.groupingVersion}
+			first_seen, last_seen, event_count, user_count, first_release, grouping_version,
+			assignee, assignee_kind, assignee_token_id, assigned_at`
+		vals := `$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20`
+		args := []any{t.projectID, fp, m.title, m.culprit, m.typ, m.level, m.status, m.resolvedIn, m.fixedIn, m.resolvedAt,
+			m.firstSeen, m.lastSeen, m.count, int64(len(agg.users)), m.firstRelease, m.groupingVersion,
+			m.assignee, m.assigneeKind, m.assigneeTokenID, m.assignedAt}
 		override := ""
 		if !taken {
-			cols, vals, args = "id, "+cols, "$17, "+vals, append(args, originID)
+			cols, vals, args = "id, "+cols, "$21, "+vals, append(args, originID)
 			override = db.ByEngine(d, " OVERRIDING SYSTEM VALUE", "")
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO issues (`+cols+`)`+override+` VALUES (`+vals+`) RETURNING id`, args...).Scan(&newID); err != nil {
@@ -387,9 +487,16 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		if _, err := tx.Exec(ctx, `DELETE FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2`, t.projectID, fp); err != nil {
 			return fmt.Errorf("forget merged fingerprint: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE events SET issue_id = $3, fingerprint = NULL WHERE issue_id = $1 AND fingerprint = $2`,
-			t.id, fp, newID); err != nil {
-			return fmt.Errorf("move events: %w", err)
+		for _, st := range []struct{ what, sql string }{
+			{"move events", `UPDATE events SET issue_id = $3, fingerprint = NULL WHERE issue_id = $1 AND fingerprint = $2`},
+			{"give back status history", `UPDATE issue_status_changes SET issue_id = $3, merged_fingerprint = NULL
+				WHERE issue_id = $1 AND merged_fingerprint = $2`},
+			{"give back assignment history", `UPDATE issue_assignment_changes SET issue_id = $3, merged_fingerprint = NULL
+				WHERE issue_id = $1 AND merged_fingerprint = $2`},
+		} {
+			if _, err := tx.Exec(ctx, st.sql, t.id, fp, newID); err != nil {
+				return fmt.Errorf("%s: %w", st.what, err)
+			}
 		}
 		if err := splitStats(ctx, tx, t.id, newID, t.projectID, agg.stats); err != nil {
 			return err
@@ -401,21 +508,27 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 		if err != nil {
 			return err
 		}
-		// La primera y la última vez del que queda, si las ponía la huella, salen
-		// de sus eventos guardados.
+		// La primera y la última vez del que queda, si las ponía la huella: la
+		// primera, de su propia huella y de las que siguen fusionadas, que no
+		// dependen de que la retención haya borrado sus eventos; la última,
+		// también de sus eventos guardados.
+		fpFirst := `(SELECT min(first_seen) FROM issue_fingerprints WHERE issue_id = $1)`
+		fpLast := `(SELECT max(last_seen) FROM issue_fingerprints WHERE issue_id = $1)`
+		evLast := `(SELECT max(occurred_at) FROM events WHERE issue_id = $1)`
 		_, err = tx.Exec(ctx, `
 			UPDATE issues SET event_count = $2, user_count = $3,
-				first_seen = CASE WHEN $4 THEN COALESCE((SELECT min(occurred_at) FROM events WHERE issue_id = $1), first_seen) ELSE first_seen END,
-				last_seen = CASE WHEN $5 THEN COALESCE((SELECT max(occurred_at) FROM events WHERE issue_id = $1), last_seen) ELSE last_seen END
+				first_seen = CASE WHEN $4 THEN COALESCE(`+d.Least("own_first_seen", fpFirst)+`, first_seen) ELSE first_seen END,
+				last_seen = CASE WHEN $5
+					THEN COALESCE(`+d.Greatest(fpLast, evLast, "own_first_seen")+`, last_seen) ELSE last_seen END
 			WHERE id = $1`, t.id, max(t.count-m.count, 0), max(t.users-removed, 0),
 			!t.firstSeen.Before(m.firstSeen), !t.lastSeen.After(m.lastSeen))
 		if err != nil {
 			return fmt.Errorf("update issue: %w", err)
 		}
-		if err := recordMerge(ctx, tx, t.id, "unmerge", fp, newID, m.title, by); err != nil {
+		if err := recordMerge(ctx, tx, t.id, "unmerge", fp, newID, m.title, by, statusMove{}); err != nil {
 			return err
 		}
-		return recordMerge(ctx, tx, newID, "unmerge", fp, t.id, t.title, by)
+		return recordMerge(ctx, tx, newID, "unmerge", fp, t.id, t.title, by, statusMove{})
 	})
 	if err != nil {
 		return Issue{}, err

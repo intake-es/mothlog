@@ -388,9 +388,14 @@ func writeHistory(b *strings.Builder, h []store.HistoryEntry, keep int, st style
 			fmt.Fprintf(b, tr("- %s, %s commented:\n", "- %s, %s comentó:\n"), ts(e.At), actor(e.Author, st))
 			quote(b, e.Body)
 		case "merge":
-			fmt.Fprintf(b, tr("- %s, %s %s: merged issue %d into this one (%s, fingerprint %s)\n",
-				"- %s, %s %s: fusionó en este el issue %d (%s, huella %s)\n"),
+			fmt.Fprintf(b, tr("- %s, %s %s: merged issue %d into this one (%s, fingerprint %s)",
+				"- %s, %s %s: fusionó en este el issue %d (%s, huella %s)"),
 				ts(e.At), actor(e.Author, st), source, e.OtherIssueID, st.text(e.OtherTitle), codeSpan(e.Fingerprint))
+			if e.From != "" && e.To != "" {
+				fmt.Fprintf(b, tr("; their statuses differed, so it went from %s to %s", "; sus estados no coincidían y pasó de %s a %s"),
+					e.From, e.To)
+			}
+			b.WriteString("\n")
 		case "unmerge":
 			fmt.Fprintf(b, tr("- %s, %s %s: split fingerprint %s; the other issue is %d (%s)\n",
 				"- %s, %s %s: separó la huella %s; el otro issue es el %d (%s)\n"),

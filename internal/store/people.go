@@ -81,6 +81,7 @@ func (s *Store) RenamePerson(ctx context.Context, from, base string) (string, er
 			`UPDATE issue_assignment_changes SET to_name = $2 WHERE to_kind = 'user' AND to_name = $1`,
 			`UPDATE issue_links SET author = $2 WHERE author_kind = 'user' AND author = $1`,
 			`UPDATE issue_merges SET author = $2 WHERE author_kind = 'user' AND author = $1`,
+			`UPDATE issue_fingerprints SET assignee = $2 WHERE assignee_kind = 'user' AND assignee = $1`,
 		} {
 			if _, err := tx.Exec(ctx, q, from, to); err != nil {
 				return err

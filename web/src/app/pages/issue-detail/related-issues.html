@@ -35,7 +35,7 @@
             class="btn rel__action"
             [attr.aria-label]="t('related.mergeLabel', { id: r.issue.id })"
             [attr.title]="t('related.mergeLabel', { id: r.issue.id })"
-            (click)="ask({ kind: 'merge', id: r.issue.id })"
+            (click)="ask({ kind: 'merge', id: r.issue.id, status: r.issue.status })"
           >
             <svg appIcon="arrows-merge"></svg>
             {{ t('related.merge') }}
@@ -63,6 +63,9 @@
               <span class="rel__message">{{ m.message }}</span>
             </p>
             <p class="rel__meta">
+              @if (m.fp.status !== 'open') {
+                <span class="sp-badge sp-badge--sm" [class]="statusBadge[m.fp.status]">{{ t(statusLabel[m.fp.status]) }}</span>
+              }
               <span>{{ t('related.wasIssue', { id: m.fp.origin_issue_id }) }}</span>
               <span aria-hidden="true">·</span>
               <span>{{ m.events }}</span>

@@ -290,6 +290,9 @@ func (in *Ingester) saveBatch(ctx context.Context, tx db.Tx, items []*pending) e
 	if err != nil {
 		return err
 	}
+	if err := checkMerged(ctx, tx, merged, issues); err != nil {
+		return err
+	}
 	var (
 		inserts     []store.NewEvent
 		regressions []regression
@@ -621,11 +624,44 @@ func readBatch(ctx context.Context, tx db.Tx, items []*pending) (map[eventKey]bo
 	return seen, issues, merged, releases, nil
 }
 
+// checkMerged comprueba que las huellas fusionadas del lote siguen llevando al
+// issue que se ha bloqueado. Si una se ha separado (o fusionado en otro)
+// mientras el lote esperaba el bloqueo, el lote se repite evento a evento, y
+// ahí lockIssue vuelve a buscar su issue.
+func checkMerged(ctx context.Context, tx db.Tx, merged map[issueKey]bool, issues map[issueKey]*batchIssue) error {
+	if len(merged) == 0 {
+		return nil
+	}
+	var projects []int64
+	var fps []string
+	for k := range merged {
+		projects, fps = append(projects, k.projectID), append(fps, k.fingerprint)
+	}
+	d := tx.Dialect()
+	rows, err := tx.Query(ctx, `
+		SELECT k.project_id, k.fingerprint, COALESCE(f.issue_id, 0)
+		FROM `+d.Unnest("k", 1, "project_id bigint", "fingerprint text")+`
+		LEFT JOIN issue_fingerprints f ON f.project_id = k.project_id AND f.fingerprint = k.fingerprint`, projects, fps)
+	if err != nil {
+		return fmt.Errorf("check merged fingerprints: %w", err)
+	}
+	var k issueKey
+	var now int64
+	return db.ForEachRow(rows, []any{&k.projectID, &k.fingerprint, &now}, func() error {
+		if is := issues[k]; is == nil || is.id != now {
+			return fmt.Errorf("%w: fingerprint merged or split while the batch waited", errConflict)
+		}
+		return nil
+	})
+}
+
 // createIssue abre el issue con el evento; devuelve 0 si otro lo ha abierto
-// a la vez o si la huella está fusionada en otro issue. Lo segundo pasa si
-// MergeIssues borra el issue de la huella mientras el evento lo busca: el
-// INSERT espera a que acabe y entonces entra. Por eso se mira después, en otra
-// sentencia, que ya ve lo que la fusión ha confirmado, y el issue se deshace.
+// a la vez o si alguna huella del evento (la de la versión actual de la
+// agrupación o las de las anteriores) está fusionada en otro issue. Lo
+// segundo pasa si MergeIssues borra el issue de la huella mientras el evento
+// lo busca: la búsqueda no encuentra fila, o el INSERT espera a que acabe y
+// entonces entra. Por eso se mira después, en otra sentencia, que ya ve lo
+// que la fusión ha confirmado, y el issue se deshace.
 func createIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping, ev *event.Event, hour, now time.Time) (int64, error) {
 	var id int64
 	err := tx.QueryRow(ctx, `
@@ -642,8 +678,8 @@ func createIssue(ctx context.Context, tx db.Tx, projectID int64, g Grouping, ev 
 		return 0, fmt.Errorf("create issue: %w", err)
 	}
 	var merged bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issue_fingerprints WHERE project_id = $1 AND fingerprint = $2)`,
-		projectID, g.Fingerprint).Scan(&merged); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM issue_fingerprints WHERE project_id = $1 AND `+
+		tx.Dialect().InList("fingerprint", "$2")+`)`, projectID, g.Fingerprints()).Scan(&merged); err != nil {
 		return 0, fmt.Errorf("find merged fingerprint: %w", err)
 	}
 	if merged {

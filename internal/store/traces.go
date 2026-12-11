@@ -11,7 +11,8 @@ import (
 
 // Dos issues salen juntos cuando tienen eventos con la misma traza y el mismo
 // span: la traza sola no basta, porque en un proceso sin transacciones dura lo
-// que el proceso y junta fallos sin relación.
+// que el proceso y junta fallos sin relación. Por lo mismo, solo cuenta un
+// span activo (TraceOf), no el del contexto de propagación.
 const (
 	// relatedWindow es cuántos de los últimos eventos del issue se miran.
 	relatedWindow = 5000

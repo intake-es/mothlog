@@ -109,7 +109,10 @@ func EncodeEvent(ev *event.Event) (EncodedEvent, error) {
 }
 
 // TraceOf saca trace_id y span_id de contexts.trace. Un valor que no es un
-// texto hexadecimal de hasta 64 caracteres no cuenta.
+// texto hexadecimal de hasta 64 caracteres no cuenta. El span solo cuenta si
+// es uno de verdad, con op u origin: sin span activo, los SDK mandan el
+// span_id del contexto de propagación, que dura lo que la traza (en un
+// proceso sin transacciones, lo que el proceso) y juntaría todos sus errores.
 func TraceOf(contexts json.RawMessage) (traceID, spanID string) {
 	if len(contexts) == 0 {
 		return "", ""
@@ -124,7 +127,19 @@ func TraceOf(contexts json.RawMessage) (traceID, spanID string) {
 	if json.Unmarshal(c.Trace, &t) != nil {
 		return "", ""
 	}
-	return traceHex(t["trace_id"]), traceHex(t["span_id"])
+	traceID = traceHex(t["trace_id"])
+	if traceText(t["op"]) == "" && traceText(t["origin"]) == "" {
+		return traceID, ""
+	}
+	return traceID, traceHex(t["span_id"])
+}
+
+func traceText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
 }
 
 func traceHex(raw json.RawMessage) string {

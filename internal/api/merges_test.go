@@ -15,7 +15,7 @@ import (
 
 func tracedFixture(t *testing.T, trace, span string) event.Event {
 	ev := storetest.Fixture(t, "api-excepcion-1")
-	ev.Contexts = json.RawMessage(`{"trace":{"trace_id":"` + trace + `","span_id":"` + span + `"}}`)
+	ev.Contexts = json.RawMessage(`{"trace":{"trace_id":"` + trace + `","span_id":"` + span + `","op":"http.server"}}`)
 	return ev
 }
 
@@ -58,8 +58,19 @@ func TestRelatedMergeAndUnmergeAPI(t *testing.T) {
 	if err := json.Unmarshal(b, &merged); err != nil || merged.ID != exc || merged.Count != 2 {
 		t.Fatalf("merge devuelve %s", b)
 	}
-	if code, _ := e.do(t, http.MethodGet, "/api/0/issues/"+itoa(worker)+"/", ""); code != http.StatusNotFound {
-		t.Errorf("el absorbido sigue: %d", code)
+	// El id del absorbido lleva al que queda: sus enlaces de antes siguen valiendo.
+	code, b = e.do(t, http.MethodGet, "/api/0/issues/"+itoa(worker)+"/", "")
+	var followed store.IssueDetail
+	if code != http.StatusOK || json.Unmarshal(b, &followed) != nil || followed.ID != exc {
+		t.Errorf("el id del absorbido da %d: %s; quiero el %d", code, b, exc)
+	}
+	if !strings.Contains(e.text(t, "/api/0/issues/"+itoa(worker)+"/context.md"), "merged issue "+itoa(worker)+" into this one") {
+		t.Error("el context.md del id absorbido no es el del que queda")
+	}
+	// También por el MCP: get_issue con el id del absorbido da el que queda.
+	if out, isErr := call(t, connect(t, e.srv.URL, e.token), "get_issue", map[string]any{"issue_id": worker}); isErr ||
+		!strings.Contains(out, `"id": `+itoa(exc)+`,`) {
+		t.Errorf("get_issue del absorbido: %.200s", out)
 	}
 	// El enlace a GitHub del absorbido sigue visible en el que queda.
 	var d store.IssueDetail

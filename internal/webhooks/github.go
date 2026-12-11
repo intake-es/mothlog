@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -157,6 +158,22 @@ func (h *Handler) githubIssue(r *http.Request, p githubIssuesPayload) error {
 	return nil
 }
 
+// followMerged lleva los ids de los issues que se fusionaron en otro al issue
+// que quedó, sin repetir ninguno: la URL de un issue absorbido en un PR
+// enlaza y resuelve el que quedó.
+func (h *Handler) followMerged(ctx context.Context, ids []int64) []int64 {
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if to, err := h.st.ResolveIssueID(ctx, id); err == nil {
+			id = to
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // githubPull enlaza el PR a los errores cuya URL lleva en el título o la
 // descripción (sola o tras «Fixes»), y al mergearse los deja resueltos en la
 // siguiente versión.
@@ -169,7 +186,7 @@ func (h *Handler) githubPull(r *http.Request, p githubPullPayload) error {
 	if pr.Number == 0 {
 		pr.Number = p.Number
 	}
-	ids := IssueIDsIn(h.base(r).String(), pr.Title+"\n"+pr.Body)
+	ids := h.followMerged(ctx, IssueIDsIn(h.base(r).String(), pr.Title+"\n"+pr.Body))
 	state := store.LinkOpen
 	switch {
 	case pr.Merged:

@@ -353,6 +353,10 @@ describe('IssueListPage', () => {
       await pick(0);
       await pick(1);
       action('Separar fusionados').click();
+      await fixture.whenStable();
+      const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
+      expect(dialog.textContent).toContain('¿Separar lo fusionado en 2 errores?');
+      (dialog.querySelector('.btn--danger') as HTMLButtonElement).click();
       http.expectOne('/api/0/issues/1/fingerprints/').flush({
         data: [{ fingerprint: 'f1' }, { fingerprint: 'f2' }],
       });
@@ -367,6 +371,60 @@ describe('IssueListPage', () => {
       http.expectOne((r) => r.url === '/api/0/issues/').flush({ data: [issue({ id: 1 })] });
       await fixture.whenStable();
       expect(el.querySelector('.toast')?.textContent).toContain('2 huellas separadas');
+    });
+
+    it('separar lo fusionado pide confirmación y se puede cancelar sin tocar nada', async () => {
+      const { fixture, el, pick, action } = await withIssues([issue({ id: 1 })]);
+      await pick(0);
+      action('Separar fusionados').click();
+      await fixture.whenStable();
+      http.expectNone('/api/0/issues/1/fingerprints/');
+      const dialog = el.querySelector('app-confirm-dialog') as HTMLElement;
+      expect(dialog.textContent).toContain('¿Separar lo fusionado en 1 error?');
+      expect(dialog.textContent).toContain('vuelve a un error propio');
+      const cancel = Array.from(dialog.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Cancelar'),
+      ) as HTMLButtonElement;
+      cancel.click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-confirm-dialog')).toBeNull();
+      http.expectNone('/api/0/issues/1/fingerprints/');
+      expect(el.querySelector('.selection')?.textContent).toContain('1 seleccionado');
+    });
+
+    it('el diálogo de fusionar enseña el estado de cada uno y avisa si no coinciden', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'resolved' }),
+        issue({ id: 2, count: 40, status: 'resolved' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const badges = () =>
+        Array.from(el.querySelectorAll('app-confirm-dialog .target .sp-badge')).map((b) =>
+          b.textContent?.trim(),
+        );
+      expect(badges()).toEqual(['Resuelto', 'Resuelto']);
+      expect(el.querySelector('app-confirm-dialog .targets__note')).toBeNull();
+    });
+
+    it('con estados distintos, el que queda acaba abierto y el diálogo lo dice', async () => {
+      const { fixture, el, pick, action } = await withIssues([
+        issue({ id: 1, count: 3, status: 'open' }),
+        issue({ id: 2, count: 40, status: 'silenced' }),
+      ]);
+      await pick(0);
+      await pick(1);
+      action('Fusionar…').click();
+      await fixture.whenStable();
+      const badges = Array.from(el.querySelectorAll('app-confirm-dialog .target .sp-badge')).map(
+        (b) => b.textContent?.trim(),
+      );
+      expect(badges).toEqual(['Abierto', 'Silenciado']);
+      expect(el.querySelector('app-confirm-dialog .targets__note')?.textContent).toContain(
+        'Sus estados no coinciden: el error que quede pasará a abierto.',
+      );
     });
   });
 

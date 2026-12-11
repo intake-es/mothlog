@@ -235,6 +235,8 @@ export interface MergedFingerprint {
   first_seen: string;
   last_seen: string;
   merged_at: string;
+  /** El estado con el que vuelve si se separa. */
+  status: IssueStatus;
 }
 
 export interface TagValue {

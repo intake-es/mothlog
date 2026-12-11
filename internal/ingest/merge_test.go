@@ -18,7 +18,7 @@ func tracedEvent(msg, trace, span, user string, at time.Time) *event.Event {
 	ev := &event.Event{Message: msg, Level: "error", Release: "web@1.0.0", Environment: "production", Timestamp: at,
 		Tags: map[string]string{"layer": msg}}
 	if trace != "" {
-		ev.Contexts = json.RawMessage(fmt.Sprintf(`{"trace":{"trace_id":%q,"span_id":%q}}`, trace, span))
+		ev.Contexts = json.RawMessage(fmt.Sprintf(`{"trace":{"trace_id":%q,"span_id":%q,"op":"http.server"}}`, trace, span))
 	}
 	if user != "" {
 		ev.User = &event.User{ID: user}

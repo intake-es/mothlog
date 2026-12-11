@@ -105,11 +105,11 @@ curl -s https://errors.example.com/mcp \
 | `list_releases`, `get_release` | releases and what one brought (new, regressions, those that stopped) and its health (crash-free sessions and users, adoption) | yes |
 | `list_monitors`, `get_monitor` | crons with their state and the next expected run, and one's history; uptime monitors (`uptime` in `list_monitors`, `type` `uptime` in `get_monitor`) with their state, percentage and incidents | yes |
 | `get_digest` | a project's [digest](alerts.md#daily-or-weekly-digest) for any period, in Markdown | yes |
-| `get_related_issues` | the issues [seen together](api.md#related-issues-merging-and-splitting) with one, in the same trace and span, and the fingerprints merged into it | yes |
+| `get_related_issues` | the issues [seen together](api.md#related-issues-merging-and-splitting) with one, in the same trace and active span, and the fingerprints merged into it | yes |
 | `assign_issue` | assign an error: `"assignee": "me"` for oneself, a login, another token's name, or empty to unassign; idempotent | no |
 | `add_comment` | comment in Markdown | no |
 | `set_issue_status` | `resolved_next`, `resolved`, `silenced` or `open`, with an optional `comment` attached to the change; idempotent | no |
-| `merge_issues` | merge issues into the one that stays; marked destructive, so the client asks before | no |
+| `merge_issues` | merge issues into the one that stays, open if their statuses differ; marked destructive, so the client asks before | no |
 | `unmerge_issue` | split a merged fingerprint off into an issue of its own | no |
 
 The read tools take `environment`, like the API. The server sends the workflow below in its instructions, so a client that reads them needs nothing else. Tool descriptions and instructions are in the language of `DEFAULT_LANGUAGE`.

@@ -185,6 +185,14 @@ export class IssueListPage {
     return list.length >= 2 && list.every((i) => i.project_id === list[0].project_id);
   });
   protected readonly mergeOpen = signal(false);
+  /** Al fusionar, si no coinciden los estados, el que queda pasa a abierto. */
+  protected readonly mergeStatusesDiffer = computed(
+    () => new Set(this.selectedIssues().map((i) => i.status)).size > 1,
+  );
+  protected readonly splitOpen = signal(false);
+  protected readonly splitTitle = computed(() =>
+    plural('list.splitTitle', this.selectedIssues().length),
+  );
   /** El que queda; por defecto, el de más eventos. */
   protected readonly mergeTarget = signal<number | null>(null);
   protected readonly busy = signal(false);
@@ -352,7 +360,18 @@ export class IssueListPage {
     });
   }
 
-  /** Separa todas las huellas fusionadas en los elegidos. */
+  protected openSplit(): void {
+    this.actionFailure.set(null);
+    this.splitOpen.set(true);
+  }
+
+  protected closeSplit(): void {
+    if (!this.busy()) {
+      this.splitOpen.set(false);
+    }
+  }
+
+  /** Separa todas las huellas fusionadas en los elegidos, tras confirmarlo. */
   protected split(): void {
     if (this.busy()) {
       return;
@@ -375,6 +394,7 @@ export class IssueListPage {
     ).subscribe({
       next: (counts) => {
         this.busy.set(false);
+        this.splitOpen.set(false);
         const n = counts.reduce((a, b) => a + b, 0);
         this.notify(n === 0 ? this.t('list.splitNone') : plural('list.splitDone', n));
         if (n > 0) {
@@ -383,6 +403,7 @@ export class IssueListPage {
       },
       error: (err) => {
         this.busy.set(false);
+        this.splitOpen.set(false);
         this.notify(apiError(err));
         this.load(this.params());
       },

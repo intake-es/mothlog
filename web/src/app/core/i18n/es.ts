@@ -988,14 +988,15 @@ export const es = {
   'related.splitLabel': 'Separar el #{id} en un error propio',
   'merge.title': '¿Fusionar el #{id} en este error?',
   'merge.text':
-    'Sus eventos, recuentos, etiquetas, usuarios, comentarios y enlaces pasan a este, y también sus eventos futuros. El #{id} desaparece; luego puedes volver a separarlo.',
+    'Sus eventos, recuentos, etiquetas, usuarios, comentarios, enlaces y avisos pendientes pasan a este, y también sus eventos futuros. El #{id} desaparece; si luego lo separas, recupera su estado, su asignación y su historial. Los contadores de las reglas de aviso empiezan de cero.',
+  'merge.statuses': 'Sus estados no coinciden: el error que quede pasará a abierto.',
   'merge.confirm': 'Fusionar',
   'merge.busy': 'Fusionando…',
   'merge.cancel': 'Cancelar',
   'merge.done': 'Fusionado en el #{id}',
   'split.title': '¿Separar el #{id}?',
   'split.text':
-    'Su huella y sus eventos guardados vuelven a un error propio, y sus eventos futuros también irán a él. Los enlaces se quedan aquí.',
+    'Su huella, sus eventos guardados, su estado, su asignación y su historial vuelven a un error propio, y sus eventos futuros también irán a él. Los enlaces se quedan aquí.',
   'split.confirm': 'Separar',
   'split.busy': 'Separando…',
   'split.done': 'Separado en el #{id}',
@@ -1009,7 +1010,11 @@ export const es = {
   'list.clearSelection': 'Quitar la selección',
   'list.mergeTitle': 'Fusionar {n} errores',
   'list.mergeText':
-    'Elige el error que queda. Los eventos, recuentos, etiquetas, usuarios, comentarios y enlaces de los demás pasan a él, y también sus eventos futuros.',
+    'Elige el error que queda. Los eventos, recuentos, etiquetas, usuarios, comentarios, enlaces y avisos pendientes de los demás pasan a él, y también sus eventos futuros. Si luego los separas, recuperan su estado, su asignación y su historial.',
+  'list.splitTitle.one': '¿Separar lo fusionado en {n} error?',
+  'list.splitTitle.other': '¿Separar lo fusionado en {n} errores?',
+  'list.splitText':
+    'Cada huella fusionada en ellos vuelve a un error propio, con sus eventos guardados, su estado, su asignación y su historial, y sus eventos futuros también irán a él. Los enlaces se quedan donde están.',
   'list.mergeInto': 'Fusionar en el #{id}',
   'list.mergeProjects': 'Solo se pueden fusionar errores del mismo proyecto.',
   'list.mergedInto': 'Fusionados en el #{id}',
@@ -1018,6 +1023,7 @@ export const es = {
   'list.splitNone': 'Ninguno de estos errores tiene huellas fusionadas.',
   'history.merged': 'fusionó aquí',
   'history.unmerged': 'separó este error y',
+  'history.mergedStatus': 'y su estado pasó',
   'history.source.cli': 'desde la línea de órdenes',
 };
 
