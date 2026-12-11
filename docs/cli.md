@@ -51,7 +51,7 @@ mothlog tokens revoke claude   # revokes the active token with that name
 
 `tokens create` takes:
 
-- `--scope read|write|admin`: `read` (the default) only reads; `write` also comments, assigns, changes states and records releases and deploys; `admin` can do everything an admin can ([Permissions](api.md#permissions)).
+- `--scope read|write|admin`: `read` (the default) only reads; `write` also comments, assigns, changes states, merges and splits issues, and records releases and deploys; `admin` can do everything an admin can ([Permissions](api.md#permissions)).
 - `--project <name>`, repeatable: the token only sees those projects. Without it, all of them, including the ones created later.
 - `--expires <days>` or `--expires <YYYY-MM-DD>`: it stops working after that many days, or on that date at 00:00 UTC, the same as a date picked in the UI. Without it, it doesn't expire.
 - `--owner <login>`: the person it belongs to. It never does more than they can, and is revoked with them. Without it, it belongs to no one.

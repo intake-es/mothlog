@@ -886,7 +886,7 @@ export const en: Record<Key, string> = {
   'role.member': 'Member',
   'people.title': 'People',
   'people.lede':
-    'Everyone who has signed in. Members see, comment, assign and change statuses; admins also manage projects, filters, alert rules, digests, monitors, integrations, people and tokens.',
+    'Everyone who has signed in. Members see, comment, assign, change statuses and merge and split errors; admins also manage projects, filters, alert rules, digests, monitors, integrations, people and tokens.',
   'people.loading': 'Loading people',
   'people.error': 'Couldn’t load the people.',
   'people.empty': 'Nobody has signed in yet.',
@@ -922,7 +922,7 @@ export const en: Record<Key, string> = {
   'tokens.scope.readHint': 'Errors, events, releases, monitors and their history.',
   'tokens.scope.write': 'Write',
   'tokens.scope.writeHint':
-    'Also comment on, assign and change the status of errors, and record releases and deploys.',
+    'Also comment on, assign, change the status of, merge and split errors, and record releases and deploys.',
   'tokens.scope.admin': 'Admin',
   'tokens.scope.adminHint':
     'Everything an admin can do: projects, filters, alert rules, digests, monitors, people and tokens.',

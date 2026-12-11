@@ -123,12 +123,12 @@ func (s *Store) MergedFingerprints(ctx context.Context, issueID int64) ([]Merged
 
 // ResolveIssueID da el issue al que lleva id: él mismo si existe y, si se
 // fusionó en otro, el issue en que está ahora su huella. ErrNotFound si no
-// es ninguno de los dos.
+// es ninguno de los dos o si es de un proyecto que ctx no deja ver.
 func (s *Store) ResolveIssueID(ctx context.Context, id int64) (int64, error) {
 	var to int64
 	err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE((SELECT id FROM issues WHERE id = $1),
-			(SELECT issue_id FROM issue_fingerprints WHERE origin_issue_id = $1), 0)`, id).Scan(&to)
+		SELECT COALESCE((SELECT id FROM issues WHERE id = $1`+projectScopeSQL(ctx, "project_id")+`),
+			(SELECT issue_id FROM issue_fingerprints WHERE origin_issue_id = $1`+projectScopeSQL(ctx, "project_id")+`), 0)`, id).Scan(&to)
 	if err != nil {
 		return 0, fmt.Errorf("resolve issue: %w", err)
 	}
@@ -240,7 +240,8 @@ func (s *Store) MergeIssues(ctx context.Context, target int64, sources []int64, 
 	}
 	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
 		d := tx.Dialect()
-		rows, err := tx.Query(ctx, `SELECT `+mergeIssueColumns+` FROM issues WHERE `+d.InList("id", "$1")+`
+		// Un issue de un proyecto que ctx no deja ver no existe para quien llama.
+		rows, err := tx.Query(ctx, `SELECT `+mergeIssueColumns+` FROM issues WHERE `+d.InList("id", "$1")+projectScopeSQL(ctx, "project_id")+`
 			ORDER BY id`+d.ForUpdate(), append([]int64{target}, srcs...))
 		if err != nil {
 			return fmt.Errorf("read issues: %w", err)
@@ -432,7 +433,7 @@ func (s *Store) UnmergeIssue(ctx context.Context, issueID int64, fp string, by M
 	var newID int64
 	err := db.BeginFunc(ctx, s.pool, func(tx db.Tx) error {
 		d := tx.Dialect()
-		t, err := scanMergeIssue(tx.QueryRow(ctx, `SELECT `+mergeIssueColumns+` FROM issues WHERE id = $1`+d.ForUpdate(), issueID))
+		t, err := scanMergeIssue(tx.QueryRow(ctx, `SELECT `+mergeIssueColumns+` FROM issues WHERE id = $1`+projectScopeSQL(ctx, "project_id")+d.ForUpdate(), issueID))
 		if errors.Is(err, db.ErrNoRows) {
 			return ErrNotFound
 		}

@@ -1,6 +1,6 @@
 -- +goose NO TRANSACTION
 -- +goose Up
--- Los índices de las columnas de la 00028, aparte y con CONCURRENTLY para no
+-- Los índices de las columnas de la 00030, aparte y con CONCURRENTLY para no
 -- bloquear events mientras se crean. Sin transacción: si falla a medias, el
 -- índice queda inválido; IF NOT EXISTS no lo rehace, así que se borra antes.
 DROP INDEX CONCURRENTLY IF EXISTS events_trace_span_idx;

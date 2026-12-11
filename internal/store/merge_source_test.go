@@ -23,12 +23,12 @@ func statusChangeWith(ctx context.Context, q db.Querier, issue int64, source str
 	return err
 }
 
-// checkMergeSource sube la 00028 sobre un cambio de estado de antes y mira
+// checkMergeSource sube la 00030 sobre un cambio de estado de antes y mira
 // que el origen merge cabe, que el de antes sigue igual y que al bajarla deja
 // de caber.
 func checkMergeSource(t *testing.T, ctx context.Context, q db.Querier, p *goose.Provider) {
 	t.Helper()
-	if _, err := p.UpTo(ctx, 27); err != nil {
+	if _, err := p.UpTo(ctx, 29); err != nil {
 		t.Fatal(err)
 	}
 	var project, issue int64
@@ -44,32 +44,32 @@ func checkMergeSource(t *testing.T, ctx context.Context, q db.Querier, p *goose.
 		t.Fatal(err)
 	}
 	if err := statusChangeWith(ctx, q, issue, SourceMerge); err == nil {
-		t.Fatal("antes de la 00028 ya cabe el origen merge")
+		t.Fatal("antes de la 00030 ya cabe el origen merge")
 	}
-	if _, err := p.UpTo(ctx, 28); err != nil {
+	if _, err := p.UpTo(ctx, 30); err != nil {
 		t.Fatal(err)
 	}
 	for _, src := range []string{SourceMerge, SourceImport, SourceIngest} {
 		if err := statusChangeWith(ctx, q, issue, src); err != nil {
-			t.Errorf("con la 00028, el origen %s: %v", src, err)
+			t.Errorf("con la 00030, el origen %s: %v", src, err)
 		}
 	}
 	if err := statusChangeWith(ctx, q, issue, "otro"); err == nil {
-		t.Error("con la 00028 cabe cualquier origen")
+		t.Error("con la 00030 cabe cualquier origen")
 	}
 	var old string
 	if err := q.QueryRow(ctx, `SELECT author || '/' || author_kind || '/' || author_via || '/' || source || '/' || from_status || '/' || to_status || '/' || release
 		FROM issue_status_changes WHERE issue_id = $1 ORDER BY id LIMIT 1`, issue).Scan(&old); err != nil || old != "ana/user/Editor/mcp/open/resolved/web@1.0.0" {
 		t.Errorf("el cambio de antes: %q, %v", old, err)
 	}
-	if _, err := p.DownTo(ctx, 27); err != nil {
-		t.Fatalf("bajar la 00028: %v", err)
+	if _, err := p.DownTo(ctx, 29); err != nil {
+		t.Fatalf("bajar la 00030: %v", err)
 	}
 	if err := statusChangeWith(ctx, q, issue, SourceMerge); err == nil {
-		t.Error("sin la 00028 sigue cabiendo el origen merge")
+		t.Error("sin la 00030 sigue cabiendo el origen merge")
 	}
 	if err := statusChangeWith(ctx, q, issue, SourceImport); err != nil {
-		t.Errorf("sin la 00028, el origen import: %v", err)
+		t.Errorf("sin la 00030, el origen import: %v", err)
 	}
 	var n int
 	if err := q.QueryRow(ctx, `SELECT count(*) FROM issue_status_changes WHERE issue_id = $1`, issue).Scan(&n); err != nil || n != 4 {

@@ -865,7 +865,7 @@ func TestMigrationCompressedEvents(t *testing.T) {
 	if _, err := p.ApplyVersion(ctx, 22, true); err != nil {
 		t.Fatal(err)
 	}
-	// La conversión de hoy guarda también la traza, de la 00028.
+	// La conversión de hoy guarda también la traza, de la 00030.
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -881,7 +881,7 @@ func TestMigrationCompressedEvents(t *testing.T) {
 
 func storeOn(pool *pgxpool.Pool) *Store { return &Store{pool: db.NewPostgres(pool)} }
 
-// Los eventos de antes de la 00028, comprimidos o aún en jsonb, se quedan sin
+// Los eventos de antes de la 00030, comprimidos o aún en jsonb, se quedan sin
 // traza hasta que FillEventTraces los rellena.
 func TestMigrationEventTraces(t *testing.T) {
 	ctx := context.Background()
@@ -898,7 +898,7 @@ func TestMigrationEventTraces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.UpTo(ctx, 27); err != nil {
+	if _, err := p.UpTo(ctx, 29); err != nil {
 		t.Fatal(err)
 	}
 	var project, issue int64
@@ -943,14 +943,14 @@ func TestMigrationEventTraces(t *testing.T) {
 	if want := []string{"aa11/bb22", "cc33/"}; !slices.Equal(got, want) {
 		t.Errorf("trazas %q, quiero %q", got, want)
 	}
-	// Los índices van en la 00029, creados sin bloquear events.
+	// Los índices van en la 00031, creados sin bloquear events.
 	var valid int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
 		WHERE c.relname IN ('events_trace_span_idx', 'events_issue_fingerprint_idx') AND x.indisvalid`).Scan(&valid); err != nil || valid != 2 {
 		t.Fatalf("índices válidos %d, %v", valid, err)
 	}
-	if _, err := p.DownTo(ctx, 27); err != nil {
-		t.Fatalf("bajar la 00029 y la 00028: %v", err)
+	if _, err := p.DownTo(ctx, 29); err != nil {
+		t.Fatalf("bajar la 00031 y la 00030: %v", err)
 	}
 }
 
@@ -1019,7 +1019,7 @@ func TestMigrationEventIndexesAreConcurrent(t *testing.T) {
 	}
 	index := regexp.MustCompile(`(?is)CREATE\s+(UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?[^;]*?\sON\s+events\b`)
 	for _, name := range names {
-		if name < "00028" {
+		if name < "00030" {
 			continue
 		}
 		b, err := fs.ReadFile(migrations.FS, name)
@@ -1054,7 +1054,7 @@ func TestMigrationTraceIndexesDontBlockWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.UpTo(ctx, 28); err != nil {
+	if _, err := p.UpTo(ctx, 30); err != nil {
 		t.Fatal(err)
 	}
 	var project, issue int64

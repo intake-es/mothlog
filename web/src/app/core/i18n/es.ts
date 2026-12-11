@@ -886,7 +886,7 @@ export const es = {
   'role.member': 'Miembro',
   'people.title': 'Personas',
   'people.lede':
-    'Quienes han entrado. Los miembros ven, comentan, asignan y cambian estados; los administradores gestionan además proyectos, filtros, reglas de aviso, resúmenes, monitores, integraciones, personas y tokens.',
+    'Quienes han entrado. Los miembros ven, comentan, asignan, cambian estados y fusionan y separan errores; los administradores gestionan además proyectos, filtros, reglas de aviso, resúmenes, monitores, integraciones, personas y tokens.',
   'people.loading': 'Cargando las personas',
   'people.error': 'No se han podido cargar las personas.',
   'people.empty': 'Todavía no ha entrado nadie.',
@@ -922,7 +922,7 @@ export const es = {
   'tokens.scope.readHint': 'Errores, eventos, releases, monitores y su historial.',
   'tokens.scope.write': 'Escribir',
   'tokens.scope.writeHint':
-    'Además, comentar, asignar y cambiar el estado de los errores, y apuntar releases y despliegues.',
+    'Además, comentar, asignar, cambiar el estado de los errores, fusionarlos y separarlos, y apuntar releases y despliegues.',
   'tokens.scope.admin': 'Administrar',
   'tokens.scope.adminHint':
     'Todo lo de un administrador: proyectos, filtros, reglas de aviso, resúmenes, monitores, personas y tokens.',

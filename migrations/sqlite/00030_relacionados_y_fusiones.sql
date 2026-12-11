@@ -1,5 +1,5 @@
 -- +goose Up
--- Como la 00028 de Postgres.
+-- Como la 00030 de Postgres.
 ALTER TABLE events ADD COLUMN trace_id TEXT;
 ALTER TABLE events ADD COLUMN span_id TEXT;
 ALTER TABLE events ADD COLUMN fingerprint TEXT;

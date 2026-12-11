@@ -4,7 +4,7 @@
 -- rellenado en segundo plano; '': no trae. fingerprint es la huella con la que
 -- llegó el evento cuando no es la de su issue, porque se fusionó en él; NULL,
 -- la de su issue. Columnas sin valor por defecto: no reescribe la tabla. Sus
--- índices van en la 00029, sin transacción y sin bloquear events.
+-- índices van en la 00031, sin transacción y sin bloquear events.
 ALTER TABLE events
     ADD COLUMN trace_id    text,
     ADD COLUMN span_id     text,

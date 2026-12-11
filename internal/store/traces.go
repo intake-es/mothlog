@@ -118,7 +118,7 @@ func DefaultFillTraceOptions(log *slog.Logger) FillTraceOptions {
 }
 
 // FillEventTraces guarda trace_id y span_id de los eventos que no los tienen
-// (los de antes de la migración 00028), por lotes de una transacción cada
+// (los de antes de la migración 00030), por lotes de una transacción cada
 // uno, hasta que no queda ninguno o se cancela ctx. Como ConvertLegacyEvents,
 // varios procesos a la vez se reparten las filas con SKIP LOCKED. Un evento
 // que no se lee queda sin traza. Devuelve cuántos ha rellenado.

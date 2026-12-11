@@ -21,7 +21,7 @@ mothlog tokens revoke backend-agent   # if it leaks or is no longer needed
 
 With Docker Compose, prefix the commands with `docker compose exec mothlog /mothlog` instead of `mothlog` ([Command line](cli.md)).
 
-Only the token's SHA-256 is stored. Its scope decides what the agent can do: with `read` it only reads errors, with what their events carry (users, requests, breadcrumbs), and the MCP only lists the tools that read; with `write` it also comments, assigns and changes states. An agent seldom needs `admin`. With `--project` it only sees those projects, and with `--expires` it stops working on its own ([API tokens](cli.md#api-tokens)). A person can also create one in the UI, in **Settings → API tokens**. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
+Only the token's SHA-256 is stored. Its scope decides what the agent can do: with `read` it only reads errors, with what their events carry (users, requests, breadcrumbs), and the MCP only lists the tools that read; with `write` it also comments, assigns, changes states and merges and splits issues. An agent seldom needs `admin`. With `--project` it only sees those projects, and with `--expires` it stops working on its own ([API tokens](cli.md#api-tokens)). A person can also create one in the UI, in **Settings → API tokens**. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
 
 ## 2. Connect the client
 
