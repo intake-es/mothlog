@@ -28,8 +28,8 @@
     "@angular/compiler-cli": "22.3.2",
     "@biomejs/biome": "2.6.10",
     "@phosphor-icons/core": "2.1.1",
-    "@types/node": "26.6.11",
-    "jsdom": "31.0.1",
+    "@types/node": "26.6.12",
+    "jsdom": "31.2.0",
     "typescript": "~6.0.3",
     "vitest": "5.1.2"
   }
