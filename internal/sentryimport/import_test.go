@@ -392,6 +392,23 @@ func TestRateLimitHeaders(t *testing.T) {
 	}
 }
 
+// La API de Sentry da en context el extra que mandó el SDK.
+func TestImportKeepsExtra(t *testing.T) {
+	e := newEnv(t)
+	e.run(Options{})
+	d, err := e.db.IssueDetailIn(context.Background(), e.issue("7004").id, "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra map[string]any
+	if err := json.Unmarshal(d.LatestEvent.Event.Extra, &extra); err != nil {
+		t.Fatalf("extra %s: %v", d.LatestEvent.Event.Extra, err)
+	}
+	if extra["pedido_id"] != "p_1042" || extra["status"] != 502.0 {
+		t.Errorf("extra = %v", extra)
+	}
+}
+
 func TestIngestGroupsWithImported(t *testing.T) {
 	e := newEnv(t)
 	e.run(Options{})
