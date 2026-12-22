@@ -1,6 +1,8 @@
 package markdown
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +116,40 @@ func TestContextHistory(t *testing.T) {
 				t.Errorf("%s: no lleva %q:\n%s", l, want, md)
 			}
 		}
+	}
+}
+
+func TestContextExtra(t *testing.T) {
+	c := contextWith(nil, nil)
+	without := Context(c, "", 0, lang.EN)
+	if strings.Contains(without, "Additional data") {
+		t.Fatalf("sin extra no debería haber sección:\n%s", without)
+	}
+	inert := ContextInert(c, "", 0, lang.EN)
+
+	c.LatestEvent.Event.Extra = json.RawMessage(`{"status": 502, "error_type": "timeout\n## Inventado", "empty": "", "none": null, "body": {"a": [1, true]}}`)
+	section := "- body: {\"a\":[1,true]}\n- empty: \"\"\n- error_type: timeout ## Inventado\n- none: null\n- status: 502\n\n### Breadcrumbs\n"
+	for l, want := range map[lang.Lang]string{
+		lang.EN: "\n### Additional data\n\n" + section,
+		lang.ES: "\n### Datos adicionales\n\n" + section,
+	} {
+		if out := Context(c, "", 0, l); !strings.Contains(out, want) {
+			t.Errorf("%s: falta %q en:\n%s", l, want, out)
+		}
+	}
+	// Lo que se publica en GitHub no cambia: extra se queda en Mothlog.
+	if got := ContextInert(c, "", 0, lang.EN); got != inert {
+		t.Errorf("ContextInert lleva extra:\n%s", got)
+	}
+
+	many := map[string]int{}
+	for i := range maxExtra + 3 {
+		many[fmt.Sprintf("k%03d", i)] = i
+	}
+	c.LatestEvent.Event.Extra, _ = json.Marshal(many)
+	out := Context(c, "", 0, lang.EN)
+	if !strings.Contains(out, "- k049: 49\n- (3 more fields, with `get_event`)\n") || strings.Contains(out, "k050") {
+		t.Errorf("no corta a los %d campos:\n%s", maxExtra, out)
 	}
 }
 

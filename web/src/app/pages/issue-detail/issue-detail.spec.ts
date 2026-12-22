@@ -232,6 +232,48 @@ describe('IssueDetailPage', () => {
     expect(el.querySelector('.pager__pos')?.textContent).toBe('1 de 2');
   });
 
+  it('enseña los datos adicionales del evento, y sin ellos no hay sección', async () => {
+    const latest = stored(1, 'fixture-release-1', 7);
+    const fixture = await render(
+      detail({
+        latest_event: {
+          ...latest,
+          event: {
+            ...latest.event,
+            extra: {
+              status: 502,
+              error_type: 'card_declined',
+              payload: { lines: [1] },
+              none: null,
+            },
+          },
+        },
+      }),
+    );
+    const el: HTMLElement = fixture.nativeElement;
+    const titles = () =>
+      Array.from(el.querySelectorAll('.event .block__title')).map((h) => h.textContent);
+    expect(titles()).toEqual(['Excepción', 'Breadcrumbs', 'Datos adicionales']);
+    expect(
+      Array.from(el.querySelectorAll('app-extra-data .extra__row')).map((r) => [
+        r.querySelector('dt')?.textContent,
+        r.querySelector('dd')?.textContent,
+      ]),
+    ).toEqual([
+      ['error_type', 'card_declined'],
+      ['none', 'null'],
+      ['payload', '{\n  "lines": [\n    1\n  ]\n}'],
+      ['status', '502'],
+    ]);
+
+    // El evento anterior no trae extra: la sección desaparece.
+    el.querySelectorAll<HTMLButtonElement>('.pager__btn')[0].click();
+    http.expectOne('/api/0/events/2/').flush(stored(2, 'fixture-release-0', 6));
+    await fixture.whenStable();
+    expect(titles()).toEqual(['Excepción', 'Breadcrumbs']);
+    expect(el.querySelector('app-extra-data')).toBeNull();
+  });
+
   it('el panel de etiquetas da los porcentajes, busca al pulsar un valor y dice los usuarios', async () => {
     const fixture = await render();
     const el: HTMLElement = fixture.nativeElement;

@@ -36,6 +36,8 @@ type Event struct {
 	ServerName  string            `json:"server_name,omitempty"`
 	Breadcrumbs json.RawMessage   `json:"breadcrumbs,omitempty"`
 	Contexts    json.RawMessage   `json:"contexts,omitempty"`
+	// Extra son los datos sueltos del SDK, como los campos de un log. No agrupa.
+	Extra json.RawMessage `json:"extra,omitempty"`
 	// DebugMeta va tal cual; sus imágenes sourcemap dicen el debug ID de cada .js.
 	DebugMeta json.RawMessage `json:"debug_meta,omitempty"`
 	// InvalidRelease e InvalidEnvironment dicen que el valor que llegó no valía
@@ -147,6 +149,7 @@ type raw struct {
 	ServerName  text            `json:"server_name"`
 	Breadcrumbs json.RawMessage `json:"breadcrumbs"`
 	Contexts    json.RawMessage `json:"contexts"`
+	Extra       json.RawMessage `json:"extra"`
 	DebugMeta   json.RawMessage `json:"debug_meta"`
 }
 
@@ -210,6 +213,7 @@ func Parse(payload []byte) (*Event, error) {
 		ServerName:  string(r.ServerName),
 		Breadcrumbs: nonNull(r.Breadcrumbs),
 		Contexts:    nonNull(r.Contexts),
+		Extra:       nonEmptyObject(r.Extra),
 		DebugMeta:   object(r.DebugMeta),
 
 		InvalidRelease:     r.Release.invalid,
@@ -480,6 +484,15 @@ func lines(b json.RawMessage) []string {
 func object(b json.RawMessage) json.RawMessage {
 	b = nonNull(b)
 	if len(b) == 0 || b[0] != '{' {
+		return nil
+	}
+	return b
+}
+
+// nonEmptyObject es object, pero {} también queda en nil.
+func nonEmptyObject(b json.RawMessage) json.RawMessage {
+	b = object(b)
+	if len(b) == 0 || len(bytes.TrimSpace(b[1:len(b)-1])) == 0 {
 		return nil
 	}
 	return b

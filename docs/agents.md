@@ -21,7 +21,7 @@ mothlog tokens revoke backend-agent   # if it leaks or is no longer needed
 
 With Docker Compose, prefix the commands with `docker compose exec mothlog /mothlog` instead of `mothlog` ([Command line](cli.md)).
 
-Only the token's SHA-256 is stored. Its scope decides what the agent can do: with `read` it only reads errors, with what their events carry (users, requests, breadcrumbs), and the MCP only lists the tools that read; with `write` it also comments, assigns, changes states and merges and splits issues. An agent seldom needs `admin`. With `--project` it only sees those projects, and with `--expires` it stops working on its own ([API tokens](cli.md#api-tokens)). A person can also create one in the UI, in **Settings → API tokens**. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
+Only the token's SHA-256 is stored. Its scope decides what the agent can do: with `read` it only reads errors, with what their events carry (users, requests, breadcrumbs, additional data), and the MCP only lists the tools that read; with `write` it also comments, assigns, changes states and merges and splits issues. An agent seldom needs `admin`. With `--project` it only sees those projects, and with `--expires` it stops working on its own ([API tokens](cli.md#api-tokens)). A person can also create one in the UI, in **Settings → API tokens**. Keep it in the client's secret store, not in a file in the repository, and revoke it when the agent stops using it.
 
 ## 2. Connect the client
 
@@ -118,7 +118,7 @@ The read tools take `environment`, like the API. The server sends the workflow b
 
 1. **Find the error**: `list_issues` with `{"query": "is:open is:unassigned project:backend \"division by zero\""}`.
 2. **Assign it to yourself**: `assign_issue` with `{"issue_id": 42, "assignee": "me"}`. It is assigned to the token (or to you, with OAuth), the team sees it in the list and on the error's page, and the agent finds its own with `list_issues` and `{"query": "assigned:me"}`.
-3. **Read its context**: `get_issue_context` with `{"issue_id": 42}`. It brings the summary, releases, environments, the most frequent tags, the stack trace with the code of the app's own frames, breadcrumbs, the request, the user and the history, and ends with what the agent can do. Over 64 KB, it drops breadcrumbs, library frames and old history, and says so at the top.
+3. **Read its context**: `get_issue_context` with `{"issue_id": 42}`. It brings the summary, releases, environments, the most frequent tags, the stack trace with the code of the app's own frames, the additional data the SDK sent (`extra`), breadcrumbs, the request, the user and the history, and ends with what the agent can do. Over 64 KB, it drops breadcrumbs, library frames and old history, and says so at the top.
 4. **Fix it** in the code.
 5. **Leave a record**: `add_comment` with `{"issue_id": 42, "body": "Cause: average() divides by shipments, which is 0 for orders not shipped yet."}`.
 6. **Mark the status**: `set_issue_status` with `{"issue_id": 42, "status": "resolved_next", "comment": "Fixed in abc123: returns 0 without shipments."}`. In `resolved_next`, the error becomes resolved only when a release later than its last event's is deployed, and if it comes back in it, it reopens as a regression; use `resolved` if the fix is already deployed.

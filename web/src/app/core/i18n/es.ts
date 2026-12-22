@@ -169,6 +169,7 @@ export const es = {
   'detail.exception': 'Excepción',
   'detail.message': 'Mensaje',
   'detail.breadcrumbs': 'Breadcrumbs',
+  'detail.extra': 'Datos adicionales',
   'detail.noEvents': 'Este error no tiene eventos guardados.',
   'detail.events': 'Eventos',
   'detail.facts': 'Datos',

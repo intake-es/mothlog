@@ -12,7 +12,7 @@ An agent can take an error from start to finish without leaving the MCP: find it
 
 ## API
 
-- [Context of an issue in Markdown]({base}/api/0/issues/{id}/context.md): summary, releases, environments, tags, the stack trace with code, breadcrumbs, history and what to do; `?environment=` and `?event=`.
+- [Context of an issue in Markdown]({base}/api/0/issues/{id}/context.md): summary, releases, environments, tags, the stack trace with code, additional data, breadcrumbs, history and what to do; `?environment=` and `?event=`.
 - [Issues]({base}/api/0/issues/?query=is:open): the list, with the search language in `query`.
 - [History]({base}/api/0/issues/{id}/history/): comments, status changes, assignments and Linear issues created by hand, by date.
 - `POST {base}/api/0/issues/{id}/linear` creates the error's Linear issue and links it; if it already has one, it returns it without creating another.

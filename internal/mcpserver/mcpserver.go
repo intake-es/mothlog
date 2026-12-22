@@ -334,13 +334,13 @@ func New(st *store.Store, opts Options) *mcp.Server {
 		Annotations: readOnly,
 		Description: tr("Returns in a single Markdown document everything needed to understand and fix an issue: the summary (status, level, project, events, users, first and last seen and the link to the UI), "+
 			"the releases (first, last and the one it was resolved in), the environments with their events, the most frequent tags with their percentage, "+
-			"the event with the stack trace and the code of the application frames, the breadcrumbs, the request and the user, the history of comments and status changes, "+
+			"the event with the stack trace and the code of the application frames, the additional data the SDK sent (extra), the breadcrumbs, the request and the user, the history of comments and status changes, "+
 			"and which tools to use to comment on it or resolve it. "+
 			"Use it after finding the issue with list_issues and before touching code; it is more complete than get_stacktrace. "+
 			"With event, that event's (id or event_id, from list_events) instead of the latest. If the document goes over 64 KB, it trims breadcrumbs, library frames and old history, and says so at the top.",
 			"Devuelve en un único documento Markdown todo lo que hace falta para entender y arreglar un issue: el resumen (estado, nivel, proyecto, eventos, usuarios, primera y última vez y el enlace a la interfaz), "+
 				"las releases (primera, última y con la que se resolvió), los entornos con sus eventos, las etiquetas más frecuentes con su porcentaje, "+
-				"el evento con la traza y el código de los fotogramas de la aplicación, los breadcrumbs, la petición y el usuario, el historial de comentarios y cambios de estado, "+
+				"el evento con la traza y el código de los fotogramas de la aplicación, los datos adicionales que mandó el SDK (extra), los breadcrumbs, la petición y el usuario, el historial de comentarios y cambios de estado, "+
 				"y qué herramientas usar para comentarlo o resolverlo. "+
 				"Úsala después de encontrar el issue con list_issues y antes de tocar código; es más completa que get_stacktrace. "+
 				"Con event, el de ese evento (id o event_id, de list_events) en vez del último. Si el documento pasa de 64 KB, recorta breadcrumbs, fotogramas de librerías e historial viejo, y lo dice al principio."),
@@ -359,10 +359,10 @@ func New(st *store.Store, opts Options) *mcp.Server {
 	addTool(s, l, &mcp.Tool{
 		Name:        "get_event",
 		Annotations: readOnly,
-		Description: tr("Returns a whole event as JSON: exceptions with all their frames, breadcrumbs, contexts, request, user, tags, release, environment and SDK. "+
-			"Use it when get_issue_context is not enough: to see an event that is not the latest (the ids come from list_events) or the data the Markdown summarizes, like contexts or library frames.",
-			"Devuelve un evento entero en JSON: excepciones con todos sus fotogramas, breadcrumbs, contexts, request, usuario, etiquetas, release, entorno y SDK. "+
-				"Úsala cuando get_issue_context no basta: para ver un evento que no es el último (los ids salen en list_events) o los datos que el Markdown resume, como contexts o los fotogramas de librerías."),
+		Description: tr("Returns a whole event as JSON: exceptions with all their frames, breadcrumbs, contexts, extra (additional data, such as the fields of a log), request, user, tags, release, environment and SDK. "+
+			"Use it when get_issue_context is not enough: to see an event that is not the latest (the ids come from list_events) or the data the Markdown summarizes, like contexts, long extra values or library frames.",
+			"Devuelve un evento entero en JSON: excepciones con todos sus fotogramas, breadcrumbs, contexts, extra (datos adicionales, como los campos de un log), request, usuario, etiquetas, release, entorno y SDK. "+
+				"Úsala cuando get_issue_context no basta: para ver un evento que no es el último (los ids salen en list_events) o los datos que el Markdown resume, como contexts, los valores largos de extra o los fotogramas de librerías."),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in eventIn) (*mcp.CallToolResult, any, error) {
 		e, err := st.Event(ctx, in.EventID)
 		if err != nil {

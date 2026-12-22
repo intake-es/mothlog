@@ -1,6 +1,6 @@
 # API
 
-The REST API (`/api/0/`) takes an API token in `Authorization: Bearer <token>` ([API tokens](cli.md#api-tokens)), or the UI's session cookie. With either, you read errors with what their events carry (users, requests, breadcrumbs). The [MCP server](agents.md) runs the same queries.
+The REST API (`/api/0/`) takes an API token in `Authorization: Bearer <token>` ([API tokens](cli.md#api-tokens)), or the UI's session cookie. With either, you read errors with what their events carry (users, requests, breadcrumbs, additional data). The [MCP server](agents.md) runs the same queries.
 
 ## Permissions
 
@@ -45,7 +45,7 @@ Lists return `{"data": [...], "next_cursor": "..."}`: for the next page, pass `c
 | `GET /api/0/tags/?project=` | the tag keys there are, with how many issues each appears in; for autocompletion |
 | `GET /api/0/tags/{key}/values/?prefix=&project=` | the 20 most frequent values of a key that start with `prefix`, case-insensitively |
 | `GET /api/0/issues/{id}/stacktrace.md` | the latest event in Markdown, meant for a model |
-| `GET /api/0/issues/{id}/context.md?environment=&event=` | the error's whole context in one Markdown for an agent: the summary with the link to the UI, releases, environments, the most frequent tags, the stack trace with code, breadcrumbs, the request and the user of the latest event (or of `event`, by id or `event_id`), the history and what it can do; over 64 KB, it drops breadcrumbs, library frames and old history, and says so |
+| `GET /api/0/issues/{id}/context.md?environment=&event=` | the error's whole context in one Markdown for an agent: the summary with the link to the UI, releases, environments, the most frequent tags, the stack trace with code, the additional data (`extra`), breadcrumbs, the request and the user of the latest event (or of `event`, by id or `event_id`), the history and what it can do; over 64 KB, it drops breadcrumbs, library frames and old history, and says so |
 | `POST /api/0/issues/{id}/status` | changes the status with `{"status": "open\|resolved\|resolved_next\|silenced"}` and, optionally, `"comment"`, which stays attached to the change in the history; `resolved_next` keeps the release of the last event to arrive (409 if it has none) |
 | `GET /api/0/issues/{id}/history/` | the history, oldest first: comments (`type: comment`), status changes (`type: status`, with `source`, `from`, `to`, `release` and the change's `comment`), assignments (`type: assignment`, with `source`, `assignee`, empty when unassigning, and `previous`), Linear issues created by hand (`type: link`, with `link`), linked Linear issues that Linear said it couldn't find when a webhook came in (`type: link_missing`, with `link` and no `author`, once per link), and merges and splits (`type: merge` or `unmerge`, with `source`, `fingerprint`, `other_issue_id` and `other_title`, and `from` and `to` when a merge changed the status); `mine` marks the caller's |
 | `POST /api/0/issues/{id}/assignee` | assigns with `{"assignee": "me"}` (the caller: the session's person or the token), a person's login or the name of an active token; `"kind": "user\|token"` is only needed if the name is both; `null` or empty unassigns. Returns the issue with its `assignee` |

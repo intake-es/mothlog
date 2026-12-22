@@ -161,6 +161,12 @@
               <h3 class="block__title block__title--gap">{{ t('detail.breadcrumbs') }}</h3>
               <app-breadcrumbs [raw]="ev.event.breadcrumbs" />
             </section>
+            @if (extra().length) {
+              <section class="block">
+                <h3 class="block__title block__title--gap">{{ t('detail.extra') }}</h3>
+                <app-extra-data [fields]="extra()" />
+              </section>
+            }
           } @else {
             <section class="block">
               <p class="muted">{{ t('detail.noEvents') }}</p>

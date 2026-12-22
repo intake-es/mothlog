@@ -172,6 +172,7 @@ export const en: Record<Key, string> = {
   'detail.exception': 'Exception',
   'detail.message': 'Message',
   'detail.breadcrumbs': 'Breadcrumbs',
+  'detail.extra': 'Additional data',
   'detail.noEvents': 'This error has no stored events.',
   'detail.events': 'Events',
   'detail.facts': 'Details',

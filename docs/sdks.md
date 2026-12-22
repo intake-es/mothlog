@@ -32,6 +32,8 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 sentry_sdk.init(dsn="…", integrations=[LoggingIntegration(event_level=logging.ERROR)])
 ```
 
+The fields of a record (`logger.error("refund rejected", extra={"status": 502})`) arrive as the event's `extra`, like what `scope.set_extra` sets in any SDK. They show under **Additional data** on the error's page, in the API and in the MCP's `get_event` and `get_issue_context`. They don't change how the event is grouped, can't be searched (for that, use tags), and aren't included in what Mothlog publishes in GitHub or Linear or sends in alerts.
+
 ## JavaScript in the browser
 
 ```sh
