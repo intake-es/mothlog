@@ -946,7 +946,8 @@ func TestMigrationEventTraces(t *testing.T) {
 	// Los índices van en la 00031, creados sin bloquear events.
 	var valid int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
-		WHERE c.relname IN ('events_trace_span_idx', 'events_issue_fingerprint_idx') AND x.indisvalid`).Scan(&valid); err != nil || valid != 2 {
+		WHERE c.relname IN ('events_trace_span_idx', 'events_issue_fingerprint_idx') AND x.indisvalid
+			AND c.relnamespace = current_schema()::regnamespace`).Scan(&valid); err != nil || valid != 2 {
 		t.Fatalf("índices válidos %d, %v", valid, err)
 	}
 	if _, err := p.DownTo(ctx, 29); err != nil {
