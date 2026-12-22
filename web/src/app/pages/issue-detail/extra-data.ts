@@ -5,14 +5,17 @@ export interface ExtraField {
   value: string;
 }
 
-/** Los campos de extra por orden alfabético: los textos tal cual y lo demás en JSON. */
+/** Los campos de extra por orden alfabético: los textos tal cual, salvo el vacío, y lo demás en JSON. */
 export function extraFields(raw: unknown): ExtraField[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return [];
   }
   return Object.entries(raw)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, v]) => ({ key, value: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }));
+    .map(([key, v]) => ({
+      key,
+      value: typeof v === 'string' && v ? v : JSON.stringify(v, null, 2),
+    }));
 }
 
 @Component({

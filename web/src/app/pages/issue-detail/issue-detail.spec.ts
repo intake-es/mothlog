@@ -245,6 +245,7 @@ describe('IssueDetailPage', () => {
               error_type: 'card_declined',
               payload: { lines: [1] },
               none: null,
+              empty: '',
             },
           },
         },
@@ -260,6 +261,7 @@ describe('IssueDetailPage', () => {
         r.querySelector('dd')?.textContent,
       ]),
     ).toEqual([
+      ['empty', '""'],
       ['error_type', 'card_declined'],
       ['none', 'null'],
       ['payload', '{\n  "lines": [\n    1\n  ]\n}'],
