@@ -354,17 +354,26 @@ func writeExtra(b *strings.Builder, raw json.RawMessage, st style) {
 	}
 }
 
-// extraValue deja un texto sin comillas y lo demás en JSON compacto.
+// extraValue deja un texto sin comillas y lo demás en JSON compacto, sin los
+// \u003c con que se guardan < > y &.
 func extraValue(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil && s != "" {
 		return s
 	}
-	var c bytes.Buffer
-	if json.Compact(&c, raw) != nil {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
 		return ""
 	}
-	return c.String()
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return ""
+	}
+	return b.String()
 }
 
 var sourceNames = map[string][2]string{

@@ -4630,7 +4630,7 @@ Mecanismo: auto.browser.browserapierrors.addEventListener, no manejada
 
 ### Datos adicionales
 
-- arguments: [{"type":"click","detail":1,"target":"[HTMLElement: body \u003e button#enviar]","isTrusted":true,"currentTarget":"[HTMLElement: body \u003e button#enviar]"}]
+- arguments: [{"currentTarget":"[HTMLElement: body > button#enviar]","detail":1,"isTrusted":true,"target":"[HTMLElement: body > button#enviar]","type":"click"}]
 
 ### Breadcrumbs
 
@@ -5164,7 +5164,7 @@ Mecanismo: auto.browser.browserapierrors.addEventListener, no manejada
 
 ### Datos adicionales
 
-- arguments: [{"type":"click","detail":1,"target":"[HTMLElement: body \u003e button#enviar]","isTrusted":true,"currentTarget":"[HTMLElement: body \u003e button#enviar]"}]
+- arguments: [{"currentTarget":"[HTMLElement: body > button#enviar]","detail":1,"isTrusted":true,"target":"[HTMLElement: body > button#enviar]","type":"click"}]
 
 ### Breadcrumbs
 
@@ -5302,7 +5302,7 @@ Mecanismo: auto.browser.browserapierrors.addEventListener, no manejada
 
 ### Datos adicionales
 
-- arguments: [{"type":"click","detail":1,"target":"[HTMLElement: body \u003e button#enviar]","isTrusted":true,"currentTarget":"[HTMLElement: body \u003e button#enviar]"}]
+- arguments: [{"currentTarget":"[HTMLElement: body > button#enviar]","detail":1,"isTrusted":true,"target":"[HTMLElement: body > button#enviar]","type":"click"}]
 
 ### Breadcrumbs
 
@@ -5757,7 +5757,7 @@ Mecanismo: auto.browser.browserapierrors.addEventListener, no manejada
 
 ### Datos adicionales
 
-- arguments: [{"type":"click","detail":1,"target":"[HTMLElement: body \u003e button#enviar]","isTrusted":true,"currentTarget":"[HTMLElement: body \u003e button#enviar]"}]
+- arguments: [{"currentTarget":"[HTMLElement: body > button#enviar]","detail":1,"isTrusted":true,"target":"[HTMLElement: body > button#enviar]","type":"click"}]
 
 ### Breadcrumbs
 

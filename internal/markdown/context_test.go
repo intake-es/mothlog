@@ -142,6 +142,15 @@ func TestContextExtra(t *testing.T) {
 		t.Errorf("ContextInert lleva extra:\n%s", got)
 	}
 
+	// Al guardar el evento, < > y & quedan escapados: sale igual que como llegó.
+	for _, raw := range []string{`{"b": {"z": "<a> & \\u003c", "n": 12345678901234567890}}`,
+		`{"b": {"n": 12345678901234567890, "z": "\u003ca\u003e \u0026 \\u003c"}}`} {
+		c.LatestEvent.Event.Extra = json.RawMessage(raw)
+		if out, want := Context(c, "", 0, lang.EN), `- b: {"n":12345678901234567890,"z":"<a> & \\u003c"}`+"\n"; !strings.Contains(out, want) {
+			t.Errorf("%s: falta %q en:\n%s", raw, want, out)
+		}
+	}
+
 	many := map[string]int{}
 	for i := range maxExtra + 3 {
 		many[fmt.Sprintf("k%03d", i)] = i
