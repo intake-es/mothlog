@@ -1,6 +1,8 @@
 package markdown
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -20,6 +22,7 @@ var tagOrder = []string{"browser", "os", "device", "runtime", "release", "enviro
 const (
 	contextTagValues = 3
 	contextTags      = 12
+	maxExtra         = 50
 )
 
 // level es lo que se quita en cada vuelta de recorte.
@@ -309,6 +312,11 @@ func writeContextEvent(b *strings.Builder, c store.IssueContext, l level, st sty
 		}
 	}
 
+	// Lo que se publica en GitHub no lleva extra: puede traer datos de clientes.
+	if !st.inert {
+		writeExtra(b, e.Extra, st)
+	}
+
 	crumbs := breadcrumbs(e.Breadcrumbs, st)
 	total := len(crumbs)
 	if len(crumbs) > l.crumbs {
@@ -328,6 +336,44 @@ func writeContextEvent(b *strings.Builder, c store.IssueContext, l level, st sty
 	for _, c := range crumbs {
 		w("- %s\n", c)
 	}
+}
+
+// writeExtra escribe los campos de extra por orden alfabético. Sin ninguno, nada.
+func writeExtra(b *strings.Builder, raw json.RawMessage, st style) {
+	var extra map[string]json.RawMessage
+	if json.Unmarshal(raw, &extra) != nil || len(extra) == 0 {
+		return
+	}
+	b.WriteString(st.l.T("\n### Additional data\n\n", "\n### Datos adicionales\n\n"))
+	for i, k := range slices.Sorted(maps.Keys(extra)) {
+		if i == maxExtra {
+			fmt.Fprintf(b, st.l.T("- (%d more fields, with `get_event`)\n", "- (%d campos más, con `get_event`)\n"), len(extra)-maxExtra)
+			break
+		}
+		fmt.Fprintf(b, "- %s: %s\n", st.text(k), st.text(extraValue(extra[k])))
+	}
+}
+
+// extraValue deja un texto sin comillas y lo demás en JSON compacto, sin los
+// \u003c con que se guardan < > y &.
+func extraValue(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil && s != "" {
+		return s
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return ""
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return ""
+	}
+	return b.String()
 }
 
 var sourceNames = map[string][2]string{

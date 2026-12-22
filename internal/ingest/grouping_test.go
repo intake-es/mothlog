@@ -2,6 +2,8 @@ package ingest
 
 import (
 	"cmp"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -133,6 +135,21 @@ func TestGroupFingerprint(t *testing.T) {
 	ga, gb, gc := Group(mixA).Fingerprint, Group(mixB).Fingerprint, Group(mixC).Fingerprint
 	if ga == gb || ga == gc || ga == def {
 		t.Error("{{ default }} combinado debe separar por el resto de valores y por la huella por defecto")
+	}
+}
+
+func TestGroupIgnoresExtra(t *testing.T) {
+	for name, ev := range map[string]*event.Event{
+		"excepción": excEvent(1),
+		"log":       {Logger: "worker", Message: "task failed"},
+	} {
+		want := Group(ev)
+		for _, extra := range []string{`{"status":502}`, `{"status":503,"smtp_code":421}`} {
+			ev.Extra = json.RawMessage(extra)
+			if got := Group(ev); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s con extra %s: %+v, quiero %+v", name, extra, got, want)
+			}
+		}
 	}
 }
 

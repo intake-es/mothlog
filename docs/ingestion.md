@@ -52,7 +52,7 @@ Dropped counts are kept in memory and saved every 10 seconds and on shutdown, by
 
 ## How an event is stored
 
-Each event is stored normalized (what `GET /api/0/events/{id}/` and the MCP's `get_event` return) as zstd-compressed JSON in `events.data_zstd`. The little that SQL queries need goes in its own columns: `user_label` (the user that is shown: id, email, username or IP, the first there is), `user_ident` (the user as the digest counts it), `organization_id`, and `summary` (the "Type: value" or the message of the event list). The rest (stack trace, breadcrumbs, contexts) is only read by Go, whole, so no query depends on `jsonb` or Postgres functions to read the event.
+Each event is stored normalized (what `GET /api/0/events/{id}/` and the MCP's `get_event` return) as zstd-compressed JSON in `events.data_zstd`. The little that SQL queries need goes in its own columns: `user_label` (the user that is shown: id, email, username or IP, the first there is), `user_ident` (the user as the digest counts it), `organization_id`, and `summary` (the "Type: value" or the message of the event list). The rest (stack trace, breadcrumbs, contexts, `extra`) is only read by Go, whole, so no query depends on `jsonb` or Postgres functions to read the event.
 
 It is compressed with a zstd dictionary built from the events in `testdata/envelopes` (`internal/store/zstd-dict-1.jsonl`, inside the binary). Each event carries in its header the id of the dictionary it was compressed with: to change it, add another one with a new id and keep the old one, which still reads the old events; a test prevents changing one already in use. There is a single encoder and a single decoder per process, with two reused states (about 3.5 MB in total).
 

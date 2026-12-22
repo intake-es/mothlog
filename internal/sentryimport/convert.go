@@ -119,6 +119,8 @@ type apiEvent struct {
 	User        json.RawMessage `json:"user"`
 	SDK         json.RawMessage `json:"sdk"`
 	Contexts    json.RawMessage `json:"contexts"`
+	// Context es el extra que mandó el SDK.
+	Context json.RawMessage `json:"context"`
 }
 
 // derivedTags son las etiquetas que Sentry saca del propio evento y que el
@@ -159,6 +161,7 @@ func toPayload(raw json.RawMessage) ([]byte, error) {
 		"server_name": tags["server_name"],
 		"sdk":         e.SDK,
 		"contexts":    e.Contexts,
+		"extra":       e.Context,
 		"user":        e.User,
 	}
 	own := map[string]string{}

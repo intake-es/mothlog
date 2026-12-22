@@ -205,7 +205,7 @@ const instructionsEN = `Errors from the applications that send to Mothlog, group
 
 1. Find it with list_issues. Without a query, the open ones that happened most recently. Query examples: "is:open environment:production", "is:regressed release:1.4.0", "TypeError browser:Safari", "user:ana@example.com is:open", "is:unassigned is:open".
 2. Assign it to yourself with assign_issue and assignee "me", so the team knows you are on it; yours come up with list_issues and query "assigned:me".
-3. Read get_issue_context: a single Markdown with the summary, releases, environments, tags, the stack trace with the code of the application frames, breadcrumbs, request, user and history (earlier comments and status changes, worth reading before you start).
+3. Read get_issue_context: a single Markdown with the summary, releases, environments, tags, the stack trace with the code of the application frames, additional data (extra), breadcrumbs, request, user and history (earlier comments and status changes, worth reading before you start).
 4. Fix it in the code.
 5. Record it with add_comment: what caused the error and what was changed (commit, PR, file).
 6. Set the status with set_issue_status: resolved_next if the fix is not deployed yet (it becomes resolved only when a later release is deployed), resolved if it already is, silenced if there is nothing to fix. It takes an optional comment that is attached to the change in the history.
@@ -216,7 +216,7 @@ const instructionsES = `Errores de las aplicaciones que envían a Mothlog, agrup
 
 1. Encontrarlo con list_issues. Sin query, los abiertos que han pasado más recientemente. Ejemplos de query: "is:open environment:production", "is:regressed release:1.4.0", "TypeError browser:Safari", "user:ana@example.com is:open", "is:unassigned is:open".
 2. Asignártelo con assign_issue y assignee "me", para que el equipo sepa que estás con él; los tuyos salen con list_issues y query "assigned:me".
-3. Leer get_issue_context: un único Markdown con el resumen, las releases, los entornos, las etiquetas, la traza con el código de los fotogramas propios, los breadcrumbs, la petición, el usuario y el historial (comentarios y cambios de estado anteriores, que conviene leer antes de ponerse).
+3. Leer get_issue_context: un único Markdown con el resumen, las releases, los entornos, las etiquetas, la traza con el código de los fotogramas propios, los datos adicionales (extra), los breadcrumbs, la petición, el usuario y el historial (comentarios y cambios de estado anteriores, que conviene leer antes de ponerse).
 4. Arreglarlo en el código.
 5. Dejar constancia con add_comment: qué causaba el error y qué se ha cambiado (commit, PR, fichero).
 6. Marcar el estado con set_issue_status: resolved_next si el arreglo aún no está desplegado (pasa a resolved solo al desplegarse una release posterior), resolved si ya lo está, silenced si no hay nada que arreglar. Lleva un comment opcional que queda unido al cambio en el historial.
@@ -334,13 +334,13 @@ func New(st *store.Store, opts Options) *mcp.Server {
 		Annotations: readOnly,
 		Description: tr("Returns in a single Markdown document everything needed to understand and fix an issue: the summary (status, level, project, events, users, first and last seen and the link to the UI), "+
 			"the releases (first, last and the one it was resolved in), the environments with their events, the most frequent tags with their percentage, "+
-			"the event with the stack trace and the code of the application frames, the breadcrumbs, the request and the user, the history of comments and status changes, "+
+			"the event with the stack trace and the code of the application frames, the additional data the SDK sent (extra), the breadcrumbs, the request and the user, the history of comments and status changes, "+
 			"and which tools to use to comment on it or resolve it. "+
 			"Use it after finding the issue with list_issues and before touching code; it is more complete than get_stacktrace. "+
 			"With event, that event's (id or event_id, from list_events) instead of the latest. If the document goes over 64 KB, it trims breadcrumbs, library frames and old history, and says so at the top.",
 			"Devuelve en un único documento Markdown todo lo que hace falta para entender y arreglar un issue: el resumen (estado, nivel, proyecto, eventos, usuarios, primera y última vez y el enlace a la interfaz), "+
 				"las releases (primera, última y con la que se resolvió), los entornos con sus eventos, las etiquetas más frecuentes con su porcentaje, "+
-				"el evento con la traza y el código de los fotogramas de la aplicación, los breadcrumbs, la petición y el usuario, el historial de comentarios y cambios de estado, "+
+				"el evento con la traza y el código de los fotogramas de la aplicación, los datos adicionales que mandó el SDK (extra), los breadcrumbs, la petición y el usuario, el historial de comentarios y cambios de estado, "+
 				"y qué herramientas usar para comentarlo o resolverlo. "+
 				"Úsala después de encontrar el issue con list_issues y antes de tocar código; es más completa que get_stacktrace. "+
 				"Con event, el de ese evento (id o event_id, de list_events) en vez del último. Si el documento pasa de 64 KB, recorta breadcrumbs, fotogramas de librerías e historial viejo, y lo dice al principio."),
@@ -359,10 +359,10 @@ func New(st *store.Store, opts Options) *mcp.Server {
 	addTool(s, l, &mcp.Tool{
 		Name:        "get_event",
 		Annotations: readOnly,
-		Description: tr("Returns a whole event as JSON: exceptions with all their frames, breadcrumbs, contexts, request, user, tags, release, environment and SDK. "+
-			"Use it when get_issue_context is not enough: to see an event that is not the latest (the ids come from list_events) or the data the Markdown summarizes, like contexts or library frames.",
-			"Devuelve un evento entero en JSON: excepciones con todos sus fotogramas, breadcrumbs, contexts, request, usuario, etiquetas, release, entorno y SDK. "+
-				"Úsala cuando get_issue_context no basta: para ver un evento que no es el último (los ids salen en list_events) o los datos que el Markdown resume, como contexts o los fotogramas de librerías."),
+		Description: tr("Returns a whole event as JSON: exceptions with all their frames, breadcrumbs, contexts, extra (additional data, such as the fields of a log), request, user, tags, release, environment and SDK. "+
+			"Use it when get_issue_context is not enough: to see an event that is not the latest (the ids come from list_events) or the data the Markdown summarizes, like contexts, long extra values or library frames.",
+			"Devuelve un evento entero en JSON: excepciones con todos sus fotogramas, breadcrumbs, contexts, extra (datos adicionales, como los campos de un log), request, usuario, etiquetas, release, entorno y SDK. "+
+				"Úsala cuando get_issue_context no basta: para ver un evento que no es el último (los ids salen en list_events) o los datos que el Markdown resume, como contexts, los valores largos de extra o los fotogramas de librerías."),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in eventIn) (*mcp.CallToolResult, any, error) {
 		e, err := st.Event(ctx, in.EventID)
 		if err != nil {

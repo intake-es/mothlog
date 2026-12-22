@@ -92,6 +92,7 @@ func EncodeEvent(ev *event.Event) (EncodedEvent, error) {
 	stored := *ev
 	stored.Breadcrumbs = canonicalRaw(ev.Breadcrumbs)
 	stored.Contexts = canonicalRaw(ev.Contexts)
+	stored.Extra = canonicalRaw(ev.Extra)
 	stored.DebugMeta = canonicalRaw(ev.DebugMeta)
 	b, err := json.Marshal(&stored)
 	if err != nil {
