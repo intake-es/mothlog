@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mothlog.intake.es">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="docs/agents.md">Agents</a> ·
@@ -119,6 +120,8 @@ The UI is in English and Spanish, and follows the browser's language. What the s
 It needs Postgres 16, or nothing with SQLite: `DATABASE_URL=sqlite:///var/lib/mothlog/mothlog.db` keeps everything in one file, for a single instance ([SQLite](docs/sqlite.md)). Migrations run on start.
 
 ## Documentation
+
+The guides are also on the website, at [mothlog.intake.es/docs](https://mothlog.intake.es/docs/).
 
 | Guide | What it covers |
 |---|---|

@@ -23,6 +23,17 @@ updates:
       go:
         patterns: ["*"]
 
+  - package-ecosystem: gomod
+    directory: /site
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      site:
+        patterns: ["*"]
+
   - package-ecosystem: npm
     directory: /web
     schedule:

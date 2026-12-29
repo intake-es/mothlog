@@ -1,0 +1,31 @@
+{{define "main"}}
+<div class="wrap guide">
+  <nav class="guides" aria-label="Documentation">{{template "guides" .}}</nav>
+  <details class="fold">
+    <summary>All the guides</summary>
+    <nav aria-label="Documentation">{{template "guides" .}}</nav>
+  </details>
+  <article class="prose">
+    {{.Body}}
+    <footer>
+      <p><a href="{{repo}}/blob/main/{{.Source}}">Edit this page on GitHub</a></p>
+      <nav class="turn" aria-label="Previous and next guide">
+        {{with .Prev}}<a href="{{.Path}}" rel="prev"><span>Previous</span> {{.Name}}</a>{{end}}
+        {{with .Next}}<a class="next" href="{{.Path}}" rel="next"><span>Next</span> {{.Name}}</a>{{end}}
+      </nav>
+    </footer>
+  </article>
+  {{if .TOC}}<nav class="toc" aria-labelledby="toc">
+    <h2 id="toc">On this page</h2>
+    <ul>{{range .TOC}}
+      <li class="l{{.Level}}"><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}
+    </ul>
+  </nav>{{end}}
+</div>
+{{end}}
+{{define "guides"}}{{$here := .Path}}{{range .Groups}}
+    <h2>{{.Name}}</h2>
+    <ul>{{range .Pages}}
+      <li><a href="{{.Path}}"{{if eq .Path $here}} aria-current="page"{{end}}>{{.Name}}</a></li>{{end}}
+    </ul>{{end}}
+{{end}}

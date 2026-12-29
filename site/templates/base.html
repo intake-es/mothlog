@@ -1,0 +1,86 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<meta name="description" content="{{.Description}}">
+{{if eq .Path "/404.html"}}<meta name="robots" content="noindex">
+{{else}}<link rel="canonical" href="{{.URL}}">
+{{end}}<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131417" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="{{if eq .Path "/"}}website{{else}}article{{end}}">
+<meta property="og:site_name" content="Mothlog">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="{{.URL}}">
+<meta property="og:image" content="{{abs (asset .Image)}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Mothlog: self-hosted error tracking for coding agents">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="icon" href="{{asset "favicon.ico"}}" sizes="32x32">
+<link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
+<link rel="preload" href="{{asset "fonts/besley.woff2"}}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{asset "fonts/public-sans.woff2"}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{asset "css/site.css"}}">
+{{with .LD}}<script type="application/ld+json">{{.}}</script>
+{{end}}<script src="{{asset "js/copy.js"}}" defer></script>
+</head>
+<body{{if .Source}} class="docs"{{end}}>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="wrap top">
+  <a class="brand" href="/">{{template "moth"}}Mothlog</a>
+  <nav aria-label="Main">
+    <a href="/docs/"{{if .Source}} aria-current="true"{{end}}>Docs</a>
+    <a href="/migrate-from-sentry/"{{if eq .Path "/migrate-from-sentry/"}} aria-current="page"{{end}}><span class="long">From </span>Sentry</a>
+    <a href="/error-tracking-mcp-server/"{{if eq .Path "/error-tracking-mcp-server/"}} aria-current="page"{{end}}><span class="long">For </span>agents</a>
+    <a href="{{repo}}">GitHub</a>
+  </nav>
+</header>
+<main id="main">
+{{template "main" .}}
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <div>
+      <a class="brand" href="/">{{template "moth"}}Mothlog</a>
+      <p>Open source under Apache-2.0. The current version is <a href="{{repo}}/releases/latest">{{.Version}}</a>. Built and used by the team at <a href="https://www.intake.es/en">Intake</a>.</p>
+    </div>
+    <nav aria-label="Footer">
+      <div>
+        <h2>Product</h2>
+        <ul>
+          <li><a href="/">Overview</a></li>
+          <li><a href="/migrate-from-sentry/">Migrate from Sentry</a></li>
+          <li><a href="/error-tracking-mcp-server/">MCP for agents</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Docs</h2>
+        <ul>
+          <li><a href="/docs/">Getting started</a></li>
+          <li><a href="/docs/sdks/">Sending errors</a></li>
+          <li><a href="/docs/configuration/">Configuration</a></li>
+          <li><a href="/docs/deploy/">Deploy</a></li>
+          <li><a href="/docs/api/">API</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="{{repo}}">Source code</a></li>
+          <li><a href="{{repo}}/releases">Releases</a></li>
+          <li><a href="{{repo}}/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="{{repo}}/blob/main/SECURITY.md">Security</a></li>
+        </ul>
+      </div>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
+{{end}}
+{{define "moth"}}<svg viewBox="4 2.2 56 56" aria-hidden="true"><path fill="currentColor" d="M30.2 19.6C22.6 25.2 14.4 36.4 9 50.8C14.2 54.4 22.4 55.8 30.2 54ZM33.8 19.6C41.4 25.2 49.6 36.4 55 50.8C49.8 54.4 41.6 55.8 33.8 54ZM30.8 12.8C28.4 9 22.8 5.2 15.4 4.6C19 7.8 24.8 11.2 30.8 12.8ZM33.2 12.8C35.6 9 41.2 5.2 48.6 4.6C45 7.8 39.2 11.2 33.2 12.8ZM27.8 15.6a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0-8.4 0Z"/></svg>{{end}}
