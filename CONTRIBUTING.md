@@ -88,6 +88,7 @@ CI runs these on every pull request, and they have to pass:
 | UI lint | `npm run lint` (Biome), in `web/` |
 | UI tests | `npm test`, in `web/` |
 | UI build | `npm run build`, in `web/` |
+| Website | `go vet ./...` and `go test ./...`, in `site/` ([site/README.md](site/README.md)) |
 | Real SDKs (Docker on Linux) | `go run ./tools/sdks <sdk>`, for each SDK in `tools/sdks/` |
 
 `make lint` runs `go vet`, `gofmt` and `golangci-lint`. The Go tests include `tools/enlaces`, which checks that every relative link in the Markdown files points to a file and a heading that exist; `go run ./tools/enlaces` runs it on its own.
