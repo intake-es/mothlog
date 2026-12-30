@@ -15,7 +15,7 @@ What comes:
 - **Projects**: all of the organization's, or those in `--project` (by slug, can be repeated). One that doesn't exist here is created with the same name; if there is already one with that name, it is used as it is. The new DSN is in `mothlog projects list`.
 - **Releases** of each project, with their creation and release dates, and their **deploys** per environment. Imported deploys resolve nothing: what they resolved there already comes in each issue's state.
 - **Issues**, resolved and ignored ones too: title, culprit, type, level, count, users, first and last seen and status. `unresolved` is open, `ignored` is silenced and `resolved` is resolved; resolved in a release keeps that release (an event from it or a later one reopens it), and resolved in the next release, that of the last event. The status change goes in the history with the source `import`.
-- **Events**: the latest `--events` of each issue (5 if not given), turned into the SDK's shape and read as ingestion does, so the detail, the stack trace with code, the breadcrumbs, the tags and the `context.md` come out as with an event received.
+- **Events**: the latest `--events` of each issue (5 if not given), turned into the SDK's shape and read as ingestion does, so the detail, the stack trace with code, the breadcrumbs, the additional data, the tags and the `context.md` come out as with an event received.
 
 `--since` leaves out issues last seen and releases created before that date (`2026-06-01` or `2026-06-01T10:00:00Z`). An issue for which Sentry no longer keeps any event is skipped, because without events retention would delete it. Since imported events count from when they are imported, they stay `RETENTION_DAYS` days even if they are older.
 

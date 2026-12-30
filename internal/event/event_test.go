@@ -209,6 +209,33 @@ func TestParseKeepsDebugMetaAndDist(t *testing.T) {
 	}
 }
 
+func TestParseExtra(t *testing.T) {
+	extra := `{"status":502,"upstream_code":"card_declined","payload":{"lines":[1,null]}}`
+	e, err := Parse([]byte(`{"event_id":"a","extra":` + extra + `}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(e.Extra) != extra {
+		t.Errorf("extra = %s", e.Extra)
+	}
+
+	// Sin campos o con otra forma no hay extra, y el evento se guarda igual.
+	for _, in := range []string{`{"event_id":"a"}`, `{"event_id":"a","extra":null}`, `{"event_id":"a","extra":{ }}`,
+		`{"event_id":"a","extra":"x"}`, `{"event_id":"a","extra":[["status",502]]}`, `{"event_id":"a","extra":3}`} {
+		e, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		out, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.ID != "a" || e.Extra != nil || strings.Contains(string(out), "extra") {
+			t.Errorf("%s: %s", in, out)
+		}
+	}
+}
+
 func TestParseUserAgent(t *testing.T) {
 	for _, body := range []string{
 		`{"request":{"url":"https://a","headers":{"User-Agent":"ExampleBot/1.0"}}}`,

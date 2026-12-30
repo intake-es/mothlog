@@ -2,6 +2,7 @@
 .github
 testdata
 tools
+site
 *.md
 web/node_modules
 web/.angular

@@ -1,0 +1,155 @@
+{{define "main"}}
+<div class="opening">
+  <div class="wrap">
+    <div class="head">
+      <h1>Move from Sentry to Mothlog</h1>
+      <p class="lede">Your code keeps its Sentry SDK and your CI keeps <code>sentry-cli</code>. What changes is where they point. Your projects, issues and releases can come with you.</p>
+    </div>
+    <pre class="diff"><code><span class="line del"><del>SENTRY_DSN=https://4f1c9e@o1047.ingest.sentry.io/42</del></span><span class="line add">SENTRY_DSN=https://9b2e07@errors.example.com/1</span><span class="line">SENTRY_RELEASE=payments-api@3.2.0</span><span class="line">SENTRY_ENVIRONMENT=production</span><span class="line"></span><span class="line add">SENTRY_URL=https://errors.example.com</span><span class="line del"><del>SENTRY_AUTH_TOKEN=sntrys_…</del></span><span class="line add">SENTRY_AUTH_TOKEN=ml_…</span><span class="line">SENTRY_ORG=my-org</span><span class="line">SENTRY_PROJECT=payments-api</span></code></pre>
+  </div>
+</div>
+
+<section>
+  <div class="wrap">
+    <div class="head">
+      <h2>First, check that it covers what you use</h2>
+      <p class="lede">Mothlog does errors, and what helps you fix them. Sentry does a lot more. If your team lives in traces or replays, stay there.</p>
+    </div>
+    <div class="table versus" tabindex="0" role="region" aria-label="Sentry and Mothlog compared">
+      <table>
+        <thead><tr><td></td><th scope="col">Sentry</th><th scope="col">Mothlog</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row">What it watches</th>
+            <td>Errors, traces, profiles, session replays, logs, crons and uptime. <a href="https://docs.sentry.io/product/">Their docs</a></td>
+            <td>Errors, release health, crons and uptime. The rest of what the SDK sends is accepted and ignored.</td>
+          </tr>
+          <tr>
+            <th scope="row">Who runs it</th>
+            <td>They do, on sentry.io, or you do.</td>
+            <td>You do. There is no hosted version.</td>
+          </tr>
+          <tr>
+            <th scope="row">To host it yourself</th>
+            <td>At least 4&nbsp;CPU cores, 16&nbsp;GB of RAM with 16&nbsp;GB of swap and 20&nbsp;GB of disk. An errors-only mode uses less, without crons, traces or replays. <a href="https://develop.sentry.dev/self-hosted/">Their docs</a></td>
+            <td>One binary and Postgres 16, or only the binary with SQLite. It took 214 events a second in <a href="/docs/ingestion/#batches-and-performance">our load test</a> on a quarter of a CPU and under 50&nbsp;MB of memory.</td>
+          </tr>
+          <tr>
+            <th scope="row">License</th>
+            <td>FSL-1.1-Apache-2.0: you can read, change and run it, but not sell something that competes with it. Each version becomes Apache-2.0 after two years. <a href="https://open.sentry.io/licensing/">Their page</a></td>
+            <td>Apache-2.0.</td>
+          </tr>
+          <tr>
+            <th scope="row">MCP server</th>
+            <td>Hosted for sentry.io. For a self-hosted Sentry you run it next to your agent, and its AI search tools need a key from a model provider. <a href="https://github.com/getsentry/toolkit">Their README</a></td>
+            <td>Inside the same binary, at <code>/mcp</code>, without any model key. <a href="/error-tracking-mcp-server/">What agents can do with it</a></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>Checked against Sentry’s documentation on 29&nbsp;December&nbsp;2026.</p>
+    </div>
+  </div>
+</section>
+
+<section class="log packing" aria-labelledby="packing">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="packing">What to pack</h2>
+      <p><code>mothlog import sentry</code> reads your organization through Sentry’s API, from sentry.io or from your own server.</p>
+    </div>
+    <h3>Comes with you</h3>
+    <ul>
+      <li><p>Projects, with the names they have</p><small>each one gets a new DSN</small></li>
+      <li><p>Issues, with their status, counts, users and first and last seen</p><small>resolved and ignored ones too</small></li>
+      <li><p>The latest events of each issue, with their stack trace and breadcrumbs</p><small>5, or as many as --events says</small></li>
+      <li><p>Releases and their deploys, per environment</p><small>with their original dates</small></li>
+    </ul>
+    <h3>Stays in Sentry</h3>
+    <ul>
+      <li><p>Alert rules, crons and uptime monitors</p><small>set them up again</small></li>
+      <li><p>Comments, activity and who each issue was assigned to</p><small>still there to read</small></li>
+      <li><p>Source maps</p><small>upload your next build’s</small></li>
+      <li><p>Traces, profiles, replays and attachments</p><small>no place for them here</small></li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="head">
+      <h2>The move, in order</h2>
+      <p class="lede">The order matters: new events only join an imported issue if the import got there first.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <div>
+          <h3>Start Mothlog</h3>
+          <p>With the Docker image or the binary, and a login for your team. <a href="/docs/deploy/">Deploy</a> has what a real one needs.</p>
+        </div>
+        {{code "sh" `docker run -p 8000:8000 \
+  -e DATABASE_URL=postgres://… \
+  -e PUBLIC_URL=https://errors.example.com \
+  ghcr.io/intake-es/mothlog:latest`}}
+      </li>
+      <li>
+        <div>
+          <h3>Bring the history</h3>
+          <p>In Sentry, create a personal token with <code>org:read</code>, <code>project:read</code> and <code>event:read</code>. The first command only says what it would do. Running the second one again later duplicates nothing.</p>
+        </div>
+        {{code "sh" `export SENTRY_IMPORT_TOKEN=…
+mothlog import sentry --org my-org --url https://sentry.io --dry-run
+mothlog import sentry --org my-org --url https://sentry.io`}}
+      </li>
+      <li>
+        <div>
+          <h3>Upload the source maps too</h3>
+          <p>Only if you have browser errors. They are grouped by their original file, so the maps have to be here before the first event. While you run both, upload them to both.</p>
+        </div>
+        {{code "sh" `mothlog tokens create ci-uploads --scope write
+
+export SENTRY_URL=https://errors.example.com
+export SENTRY_AUTH_TOKEN=ml_…
+export SENTRY_ORG=my-org SENTRY_PROJECT=storefront
+sentry-cli sourcemaps inject dist/
+sentry-cli sourcemaps upload dist/`}}
+      </li>
+      <li>
+        <div>
+          <h3>Change the DSN, first in staging</h3>
+          <p>The new ones are in <code>mothlog projects list</code>. An error that was already in Sentry goes to its imported issue, and one that was resolved reopens.</p>
+        </div>
+        {{code "sh" `mothlog projects list`}}
+      </li>
+      <li>
+        <div>
+          <h3>Set up the alerts and change production</h3>
+          <p>Choose <a href="/docs/alerts/#alert-rules">what is worth a message</a> and where it goes. Then run the import one last time, for what changed in Sentry in the meantime, and switch.</p>
+        </div>
+        {{code "sh" `mothlog import sentry --org my-org --url https://sentry.io`}}
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="pair">
+  <div class="wrap">
+    <h2>When an old error won’t match</h2>
+    <div>
+      <p>An imported issue gets its fingerprint from its latest event, the same way a new one does. Two cases fall outside: SDKs that set their own <code>fingerprint</code>, because Sentry’s API doesn’t return it, and projects that were already sending events here when you imported.</p>
+      <p>The report at the end of the import lists every issue that won’t group, so you know before you switch. <a href="/docs/import/">The import guide</a> covers the rest.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Which SDKs work</h2>
+    <dl class="index">
+      <div><dt><a href="/docs/sdks/#python">Python</a></dt><dd><code>sentry-sdk</code>, with its integrations for FastAPI, Django and Flask.</dd></div>
+      <div><dt><a href="/docs/sdks/#javascript-in-the-browser">JavaScript</a></dt><dd><code>@sentry/browser</code> and the ones built on it, such as <code>@sentry/react</code> and <code>@sentry/angular</code>, and <code>@sentry/node</code> on the server.</dd></div>
+      <div><dt><a href="/docs/sdks/#ruby-and-rails">Ruby and Rails</a></dt><dd><code>sentry-ruby</code> and <code>sentry-rails</code>, tested against a small Rails app on every pull request.</dd></div>
+      <div><dt>The others</dt><dd>They speak the same protocol, but we don’t test them. If one gives you trouble, <a href="{{repo}}/issues">open an issue</a>.</dd></div>
+    </dl>
+  </div>
+</section>
+{{end}}

@@ -1,0 +1,119 @@
+{{define "main"}}
+<div class="opening">
+  <div class="wrap">
+    <div class="head">
+      <h1>Give your coding agent your production errors</h1>
+      <p class="lede">Mothlog has an MCP server inside. An agent finds an error, takes it, reads the trace with its code, fixes it and leaves a record, without you pasting anything.</p>
+    </div>
+    <div class="connect">
+      {{code "sh" `claude mcp add --transport http mothlog \
+  https://errors.example.com/mcp`}}
+      <p>That is all for Claude Code: run <code>/mcp</code> in it and sign in with your browser. Other clients take the same URL, <a href="/docs/agents/#other-clients">with OAuth or a token</a>.</p>
+    </div>
+  </div>
+</div>
+
+<section class="reading">
+  <div class="wrap">
+    <div class="head">
+      <h2>One call brings what the agent needs</h2>
+      <p class="lede"><code>get_issue_context</code> returns a Markdown page about the error. This is part of a real one.</p>
+      <ul>
+        <li><strong>How bad it is</strong> Events, people affected, releases and environments.</li>
+        <li><strong>The code that ran</strong> Each frame of your app with the lines around it, as they were in that release. Library frames take one line.</li>
+        <li><strong>What came before</strong> Breadcrumbs, the request and the extra data your SDK sent.</li>
+        <li><strong>What others did</strong> Comments, status changes and who has it now.</li>
+      </ul>
+      <p>Over 64&nbsp;KB, it drops breadcrumbs, library frames and old history, and says so at the top.</p>
+    </div>
+    {{include "context.md"}}
+  </div>
+</section>
+
+<section class="record">
+  <div class="wrap">
+    <div class="head">
+      <h2>And it signs what it does</h2>
+      <p class="lede">The cause, the commit and the change of status stay in the error’s history under the agent’s name. Whoever opens it next, a person or another agent, starts from there.</p>
+    </div>
+    <div class="proof">
+    {{shot "history" "The history of an error: backend-agent took it from MCP, commented the cause, marked it as resolved in the next release with the commit of the fix, and Mothlog resolved it when payments-api@3.2.1 was deployed" "window" false}}
+    <p>Until the fix is out, the error says “resolved in the next release”. Mothlog closes it when that release is deployed. If it comes back, it reopens as a regression.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="head">
+      <h2>The 20 tools</h2>
+      <p class="lede">With a read-only token, the agent only sees the first 15. The server also sends the steps to follow, so you don’t have to write them in a prompt.</p>
+    </div>
+    <div class="tools">
+      <div>
+        <h3>To read</h3>
+        <dl>
+          <div><dt><code>list_issues</code></dt><dd>Search errors, with <a href="/docs/api/#search">the same language as the UI</a></dd></div>
+          <div><dt><code>get_issue_context</code></dt><dd>Everything about one, in Markdown</dd></div>
+          <div><dt><code>get_issue</code> <code>get_issue_tags</code> <code>get_stacktrace</code></dt><dd>Each part on its own</dd></div>
+          <div><dt><code>list_events</code> <code>get_event</code></dt><dd>Its events, one by one</dd></div>
+          <div><dt><code>get_related_issues</code></dt><dd>The errors seen in the same trace</dd></div>
+          <div><dt><code>list_comments</code> <code>list_assignees</code></dt><dd>Its history, and who can take it</dd></div>
+          <div><dt><code>list_releases</code> <code>get_release</code></dt><dd>What a version broke, and what it fixed</dd></div>
+          <div><dt><code>list_monitors</code> <code>get_monitor</code></dt><dd>Crons and websites, with their incidents</dd></div>
+          <div><dt><code>get_digest</code></dt><dd>How a project went over a period</dd></div>
+        </dl>
+      </div>
+      <div>
+        <h3>To write</h3>
+        <dl>
+          <div><dt><code>assign_issue</code></dt><dd>Take an error, or hand it over</dd></div>
+          <div><dt><code>add_comment</code></dt><dd>Leave a note in Markdown</dd></div>
+          <div><dt><code>set_issue_status</code></dt><dd>Resolve, silence or reopen it</dd></div>
+          <div><dt><code>merge_issues</code></dt><dd>Join errors that are the same one. Marked as destructive, so the client asks you first</dd></div>
+          <div><dt><code>unmerge_issue</code></dt><dd>Split them again</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="small">
+  <div class="wrap">
+    <div>
+      <h2>You decide how far it goes</h2>
+    </div>
+    <div>
+      <p>Events carry users, requests and whatever your SDK adds, so an agent gets only what you grant it. A token has a scope, an expiry date if you want one, and the projects it may see.</p>
+      <p>With OAuth, the consent screen lets each person check reading and writing apart, and choose the projects. They can revoke it from their account at any time.</p>
+      <p><a href="/docs/agents/#oauth">How sign-in works</a></p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap start">
+    <div class="head">
+      <h2>An agent without a browser</h2>
+      <p class="lede">In CI or on a server, give it a token of its own. Its name is the one that signs the comments.</p>
+      <p><a href="/docs/agents/">The whole guide for agents</a></p>
+    </div>
+    {{code "sh" `mothlog tokens create backend-agent --scope write \
+  --project payments-api
+
+claude mcp add --transport http mothlog \
+  https://errors.example.com/mcp \
+  --header "Authorization: Bearer $MOTHLOG_TOKEN"`}}
+  </div>
+</section>
+
+<section class="last">
+  <div class="wrap">
+    <div class="head">
+      <h2>Doesn’t Sentry have one too?</h2>
+      <p>Yes, and if you are on sentry.io it is a good place to start. For a self-hosted Sentry, <a href="https://github.com/getsentry/toolkit">its MCP server</a> runs next to each agent, and its AI search tools need a key from a model provider.</p>
+      <p>Mothlog’s is part of the service: the same address for everyone, with the permissions you gave each one, and no model behind it. If that is what you are after, <a href="/migrate-from-sentry/">here is how to move</a>.</p>
+    </div>
+  </div>
+</section>
+{{end}}

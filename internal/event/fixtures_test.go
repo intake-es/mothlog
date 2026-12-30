@@ -304,6 +304,22 @@ func TestFixturesPythonFrameContext(t *testing.T) {
 	}
 }
 
+// Los campos de un log.error de structlog llegan como extra.
+func TestFixturesPythonExtra(t *testing.T) {
+	env, _ := readFixture(t, "api-log-error-1")
+	e, err := event.Parse(env.Events()[0].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra map[string]any
+	if err := json.Unmarshal(e.Extra, &extra); err != nil {
+		t.Fatalf("extra %s: %v", e.Extra, err)
+	}
+	if extra["pedido_id"] != "p_1042" || extra["status"] != 502.0 {
+		t.Errorf("extra = %v", extra)
+	}
+}
+
 func TestFixturesFrontColumns(t *testing.T) {
 	env, _ := readFixture(t, "web-typeerror-1")
 	e, err := event.Parse(env.Events()[0].Payload)

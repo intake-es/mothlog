@@ -1,0 +1,184 @@
+{{define "main"}}
+<div class="hero">
+  <div class="wrap">
+    <h1>Self-hosted error tracking, ready for your coding agents</h1>
+    <p class="lede">Point a Sentry SDK at Mothlog by changing the DSN. Your errors land in one Go binary that you run, and your agents take them from there over MCP: they read the trace, fix the code and write down what they did.</p>
+    <div class="actions">
+      <a class="button" href="#start">Run it in a minute</a>
+      <a class="plain" href="{{repo}}">See the code on GitHub</a>
+    </div>
+    <div class="taped">
+      <img class="tape" src="{{asset "img/tape.svg"}}" alt="" width="300" height="112">
+      {{shot "issues" "Mothlog’s list of open errors: each one with its events over 14 days, the users it affected, its release and who is on it, people or agents" "window" true}}
+    </div>
+  </div>
+</div>
+
+<section>
+  <div class="wrap swap">
+    <div class="head">
+      <h2>Keep the SDK. Change one line.</h2>
+      <p class="lede">Mothlog speaks the protocol of the Sentry SDKs, so the code that reports your errors today keeps doing it. Only the address changes.</p>
+    </div>
+    <pre class="diff"><code><span class="line">import sentry_sdk</span><span class="line"></span><span class="line">sentry_sdk.init(</span><span class="line del">    <del>dsn="https://4f1c9e@o1047.ingest.sentry.io/42",</del></span><span class="line add">    dsn="https://9b2e07@errors.example.com/1",</span><span class="line">    release="payments-api@3.2.0",</span><span class="line">    environment="production",</span><span class="line">)</span></code></pre>
+    <div class="takes">
+      <div>
+        <h3>What it keeps</h3>
+        <p>Errors and logged exceptions, sessions for crash-free rates, cron check-ins, releases, deploys and source maps, with <code>sentry-cli</code> too.</p>
+      </div>
+      <div>
+        <h3>What it ignores</h3>
+        <p>Traces, profiles, replays and attachments. The SDK can go on sending them, but there is no performance monitoring here. If you need it, stay on Sentry.</p>
+      </div>
+      <p><a href="/migrate-from-sentry/">How to migrate from Sentry, with your history</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="log" aria-labelledby="log">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="log">One bug, from the first crash to the deploy</h2>
+      <p>Every step goes in the error’s history, with the name of the person or the agent who took it. This is what it says about a <code>KeyError</code> in a payments service.</p>
+    </div>
+    <ol>
+      <li>
+        <time datetime="08:38">0838</time>
+        <p>A refund fails in production. Mothlog opens an error with the trace, the request, the user and what led to it, and posts the failing line in Slack.</p>
+        <small>new in payments-api@3.2.0</small>
+      </li>
+      <li>
+        <time datetime="09:14">0914</time>
+        <p>An agent looks for open errors that nobody has, finds this one and assigns it to itself. The team sees that it is taken.</p>
+        <small>list_issues, assign_issue</small>
+      </li>
+      <li>
+        <time datetime="09:15">0915</time>
+        <p>It reads the whole context in one call, with the code around each frame, and opens the file.</p>
+        <small>get_issue_context</small>
+      </li>
+      <li>
+        <time datetime="09:20">0920</time>
+        <blockquote>“Cause: <code>refund_order()</code> reads <code>charge.metadata["currency"]</code>, and charges created by acme-pay since 3.2.0 no longer carry it.”</blockquote>
+        <small>add_comment</small>
+      </li>
+      <li>
+        <time datetime="09:23">0923</time>
+        <p>The fix is committed but not deployed, so the agent marks the error as resolved in the next release.</p>
+        <small>set_issue_status resolved_next</small>
+      </li>
+      <li>
+        <time datetime="09:55">0955</time>
+        <p>Version 3.2.1 goes out and Mothlog closes the error. If it ever comes back in a later release, it reopens as a regression.</p>
+        <small>payments-api@3.2.1 deployed</small>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section>
+  <div class="wrap look">
+    <div class="head">
+      <h2>Everything about an error on one page</h2>
+      <ul>
+        <li><strong>The code that failed</strong> Your own frames open with the lines around them. Library frames stay folded.</li>
+        <li><strong>In your source, not the bundle</strong> With source maps, browser errors show your TypeScript.</li>
+        <li><strong>Copy for an agent</strong> One button copies the whole context as Markdown, for the agents that aren’t connected.</li>
+      </ul>
+      <p><a href="/error-tracking-mcp-server/">How agents work with Mothlog</a></p>
+    </div>
+    <div class="bleed">
+      {{shot "issue" "The page of a KeyError: events over the last 14 days, the agent it is assigned to and the stack trace, with the failing line highlighted in the code" "window" false}}
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="head">
+      <h2>It also notices what never happened</h2>
+      <p class="lede">A cron that stops running raises no exception, and a site that is down reports nothing. Mothlog expects to hear from them, and tells you when it doesn’t.</p>
+    </div>
+    <div class="notes">
+      <div class="a">{{shot "monitors" "The list of monitors: three websites with their uptime over 24 hours and 30 days, and four cron jobs with their latest runs, one of them failing" "window" false}}</div>
+      <div class="b">
+        <h3><a href="/docs/monitors/">Crons and uptime</a></h3>
+        <p>Late, failed, stuck or missing runs, and websites checked as often as every 30 seconds.</p>
+      </div>
+      <div class="c">
+        <h3><a href="/docs/sdks/#releases-deploys-and-environments">Releases</a></h3>
+        <p>What each version broke, what it fixed and how many sessions ended without a crash.</p>
+      </div>
+      <div class="d">{{shot "releases" "The list of releases: each version with its deploys, crash-free rate, adoption, new errors and events" "window" false}}</div>
+    </div>
+  </div>
+</section>
+
+<section class="small">
+  <div class="wrap">
+    <div>
+      <h2>214 events a second on a quarter of a CPU</h2>
+      <p class="lede">And under 50&nbsp;MB of memory while it does it. Mothlog is a single binary with the UI inside. It needs Postgres 16, or nothing else if you keep everything in a SQLite file.</p>
+    </div>
+    <table>
+      <caption>Load test on 23 November 2026, with Mothlog capped at 0.25&nbsp;vCPU and 256&nbsp;MB on a desktop CPU and Postgres 16 in a container of its own. <a href="/docs/ingestion/#batches-and-performance">How it was measured, and how to repeat it</a></caption>
+      <thead><tr><th scope="col">Senders at once</th><th scope="col">Events per second</th><th scope="col" class="num">Memory, at most</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">1</th><td class="bar"><i style="--n:.44"></i>142</td><td class="num">46&nbsp;MB</td></tr>
+        <tr><th scope="row">4</th><td class="bar"><i style="--n:.663"></i>214</td><td class="num">47&nbsp;MB</td></tr>
+        <tr><th scope="row">16</th><td class="bar"><i style="--n:.879"></i>284</td><td class="num">54&nbsp;MB</td></tr>
+        <tr><th scope="row">64</th><td class="bar"><i style="--n:1"></i>323</td><td class="num">59&nbsp;MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>And the rest of what you’d expect</h2>
+    <dl class="index">
+      <div><dt><a href="/docs/api/#search">Search</a></dt><dd><code>is:open browser:Safari release:1.4.0</code> means the same in the UI, the API and the MCP server.</dd></div>
+      <div><dt><a href="/docs/alerts/#alert-rules">Alert rules</a></dt><dd>By project, for new errors, regressions, spikes or affected users, to Slack, Linear, email, Discord, Telegram, ntfy, GitHub or a signed webhook.</dd></div>
+      <div><dt><a href="/docs/alerts/#linear-and-github-both-ways">Linear and GitHub</a></dt><dd>Close the linked issue there and the error is resolved here, and the other way round. Merge a pull request with the error’s URL in it and the error is resolved in the next release.</dd></div>
+      <div><dt><a href="/docs/alerts/#daily-or-weekly-digest">Digest</a></dt><dd>How each project went, every day or every week, instead of one message per error.</dd></div>
+      <div><dt><a href="/docs/ingestion/#filters-cap-and-sampling">Noise control</a></dt><dd>Drop crawlers, browser extensions or whole environments, and cap what a noisy error stores without losing the real count.</dd></div>
+      <div><dt><a href="/docs/api/#permissions">Permissions</a></dt><dd>Sign in with GitHub or OpenID Connect, as an admin or a member. A token can be limited to reading, or to some projects.</dd></div>
+      <div><dt><a href="/docs/metrics/">Metrics</a></dt><dd>A Prometheus endpoint about Mothlog itself, and alert rules to start with.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap start">
+    <div class="head">
+      <h2>Try it on your machine</h2>
+      <p class="lede">With Docker and Compose. The third command prints the link to sign in, and the last one the DSN to put in your SDK. Raise an error and it shows up at <code>localhost:8000</code> within a second.</p>
+      <p><a href="/docs/">Getting started</a>, or <a href="/docs/deploy/">run it in production</a></p>
+    </div>
+    {{code "sh" `git clone https://github.com/intake-es/mothlog.git
+cd mothlog && docker compose up -d
+docker compose logs mothlog | grep dev/login
+docker compose exec mothlog /mothlog projects create demo`}}
+  </div>
+</section>
+
+<section>
+  <div class="wrap story">
+    <figure class="sheet">
+      <ol>
+        <li><time datetime="11:00">1100</time> Started Cosine Tape (Sine check)</li>
+        <li><time datetime="15:25">1525</time> Started Multi Adder Test</li>
+        <li class="found"><time datetime="15:45">1545</time> <span><img class="tape" src="{{asset "img/tape.svg"}}" alt="A moth, under tape" width="300" height="112" loading="lazy"> Relay #70 Panel F (moth) in relay. First actual case of bug being found.</span></li>
+        <li><time datetime="17:00">1700</time> Closed down</li>
+      </ol>
+      <figcaption>From the logbook of the Harvard Mark II, 9 September 1947. The U.S. Naval History and Heritage Command has <a href="https://commons.wikimedia.org/wiki/File:First_Computer_Bug,_1945.jpg">a photo of the page</a>.</figcaption>
+    </figure>
+    <div class="head">
+      <h2>Why it is called Mothlog</h2>
+      <p>In 1947, the operators of the Harvard Mark II found a moth stuck in one of its relays. They taped it into the logbook and wrote next to it: “First actual case of bug being found.”</p>
+      <p>That page has the time, the place, the culprit and who found it. It is still a good way to keep track of errors.</p>
+      <p>The team at Intake wrote about <a href="https://www.intake.es/en/blog/open-source-sentry-alternative">why they built an open-source Sentry alternative</a> and how it compares with GlitchTip and Bugsink.</p>
+    </div>
+  </div>
+</section>
+{{end}}

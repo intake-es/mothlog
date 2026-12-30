@@ -152,7 +152,7 @@ export const es = {
   'detail.back': 'Volver a la lista',
   'detail.copy': 'Copiar para un agente',
   'detail.copyHint':
-    'Copia en Markdown el resumen, las releases, las etiquetas, la traza, los breadcrumbs y el historial de este error.',
+    'Copia en Markdown el resumen, las releases, las etiquetas, la traza, los datos adicionales, los breadcrumbs y el historial de este error.',
   'detail.copied': 'Copiado',
   'detail.more': 'Más acciones',
   'detail.statusMenu': 'Cambiar el estado',
@@ -169,6 +169,7 @@ export const es = {
   'detail.exception': 'Excepción',
   'detail.message': 'Mensaje',
   'detail.breadcrumbs': 'Breadcrumbs',
+  'detail.extra': 'Datos adicionales',
   'detail.noEvents': 'Este error no tiene eventos guardados.',
   'detail.events': 'Eventos',
   'detail.facts': 'Datos',

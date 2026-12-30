@@ -31,6 +31,7 @@ import { DayChart } from '../../ui/day-chart';
 import { Icon } from '../../ui/icon';
 import { AssigneePicker } from './assignee-picker';
 import { Breadcrumbs } from './breadcrumbs';
+import { ExtraData, extraFields } from './extra-data';
 import { History } from './history';
 import { IssueLinks } from './issue-links';
 import { LinearCreate } from './linear-create';
@@ -70,6 +71,7 @@ const STATUS_TOAST: Record<IssueStatus, Key> = {
     DayChart,
     Stacktrace,
     Breadcrumbs,
+    ExtraData,
     TagsPanel,
     History,
     AssigneePicker,
@@ -236,6 +238,8 @@ export class IssueDetailPage {
   protected readonly tags = computed(() =>
     Object.entries(this.event()?.event.tags ?? {}).sort(([a], [b]) => a.localeCompare(b)),
   );
+
+  protected readonly extra = computed(() => extraFields(this.event()?.event.extra));
 
   protected readonly eventPosition = computed(() => {
     const n = this.events().length;

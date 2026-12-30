@@ -114,6 +114,8 @@ export interface SentryEvent {
   server_name?: string;
   breadcrumbs?: unknown;
   contexts?: unknown;
+  /** Los datos sueltos que mandó el SDK, como los campos de un log. */
+  extra?: unknown;
 }
 
 export interface StoredEvent {
