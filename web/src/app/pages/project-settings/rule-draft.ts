@@ -27,15 +27,7 @@ export const LEVELS = ['fatal', 'error', 'warning', 'info', 'debug'];
 
 /** Los campos de texto de cada tipo de acción, en el orden en que se piden. */
 export type ActionField =
-  | 'url'
-  | 'repo'
-  | 'team_id'
-  | 'labels'
-  | 'to'
-  | 'bot_token'
-  | 'chat_id'
-  | 'token'
-  | 'secret';
+  'url' | 'repo' | 'team_id' | 'labels' | 'to' | 'bot_token' | 'chat_id' | 'token' | 'secret';
 
 export const ACTION_FIELDS: Record<
   ActionType,

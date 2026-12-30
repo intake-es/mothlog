@@ -47,8 +47,7 @@ interface MergedRow {
 
 /** Lo que se va a confirmar: fusionar un relacionado aquí o separar una huella. */
 type Pending =
-  | { kind: 'merge'; id: number; state: string }
-  | { kind: 'split'; id: number; fingerprint: string };
+  { kind: 'merge'; id: number; state: string } | { kind: 'split'; id: number; fingerprint: string };
 
 /**
  * «Seen together with»: los errores con eventos en la misma traza y el mismo
