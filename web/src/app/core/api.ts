@@ -392,14 +392,7 @@ export interface ReleaseQuery {
 }
 
 export type ActionType =
-  | 'slack'
-  | 'linear'
-  | 'email'
-  | 'discord'
-  | 'telegram'
-  | 'ntfy'
-  | 'webhook'
-  | 'github';
+  'slack' | 'linear' | 'email' | 'discord' | 'telegram' | 'ntfy' | 'webhook' | 'github';
 
 export interface RuleAction {
   id: string;
@@ -540,8 +533,7 @@ export type CheckInStatus = 'in_progress' | 'ok' | 'error' | 'missed' | 'timeout
 
 /** El horario como lo mandan los SDK: un crontab o cada N unidades. */
 export type Schedule =
-  | { type: 'crontab'; value: string }
-  | { type: 'interval'; value: number; unit: string };
+  { type: 'crontab'; value: string } | { type: 'interval'; value: number; unit: string };
 
 export interface CheckInMark {
   status: CheckInStatus;
